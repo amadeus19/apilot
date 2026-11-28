@@ -23,14 +23,14 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
   errors: [78, '00b1d54c2526c3d8'],
   history: [29, 'd3991c5d4713c57d'],
   historyDetail: [22, '8b8471fe7208f397'],
-  keybindings: [10, '5f169ca9f7c6937f'],
+  keybindings: [9, '98848031ac38bcea'],
   response: [89, 'a3b28a6ea53629b9'],
-  settings: [189, '379f330acf983cf9'],
+  settings: [206, '034958c1eb1f4ee2'],
   shell: [47, '372be7472a286fcb'],
   statusBar: [6, '89d24b7f5affa6cb'],
-  sync: [59, 'da3dd1c45b8586c0'],
+  sync: [60, '9db10521b341d227'],
   tabs: [8, '934d9ee29bfa616f'],
-  workspace: [55, '1815ea25d1f453c9'],
+  workspace: [62, '75ee935ddf5642ba'],
   workspaceSettings: [15, 'd2e0520c88db9b33'],
   variables: [145, 'c1578399d61b6135'],
   workflows: [227, '3b8330798684db8f'],
@@ -293,8 +293,48 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
  * 0.9.2 changelog 定稿（2026-11-15）：settings 域增快照窗条目
  * changelogV092Item5 一键（188→189）；
  * 总键 1188→1189。
+ * 同步并行拉取（选择步「并行拉取」勾选＋有界并行调度，2026-11-25）：sync
+ * 域增 parallelFetch / runActivityParallel 两键（59→61）；
+ * 总键 1189→1191。
+ * 更新日志精简与 0.9.0 卡替换（2026-11-26）：settings 域删 0.1.0 卡八键与
+ * changelogV091Item10 一键、增 0.9.0 卡八键（189→188）；
+ * 总键 1191→1190。
+ * 设置分组合并（外观、语言并入通用，2026-11-26）：settings 域删
+ * navAppearance/navAppearanceDesc/navLanguage/navLanguageDesc 四键，导航
+ * 收为 6 组、通用组描述改值覆盖并入条目（188→184）；
+ * 总键 1190→1186。
+ * 更新进度内嵌呈现（检查发现新版自动下载＋环形进度区，2026-11-26）：
+ * settings 域删发现新版横幅与「下载并安装」两死键（新版自动接续下载，
+ * 横幅位改进度区）、增检查中态 / 连接与下载标题 / 等待数据 / 校验准备 /
+ * 剩余时间三档 / 取消 / 已取消 / 两类失败与重试 / 等待重启横幅 / 回滚
+ * 动作 / 下载短动作共 18 键（184→200）；
+ * 总键 1192→1208。
+ * 更新源首装默认改云服务（首次安装自动检查更新开启、默认选中云服务类型，
+ * 2026-11-26 用户裁定）：仅前端默认值变更，键集合不变；
+ * 快捷键分区移除「固定交互原语」提示句（2026-11-26 用户裁定）：keybindings
+ * 域删 sectionHint 一键（10→9）；
+ * 同步「并行拉取」入口迁移与并发数自定义（勾选从向导选择步移到设置 ›
+ * 开发者分组，并发数可调默认 4、有界 1–8，2026-11-26 用户裁定）：sync 域
+ * 删选择步勾选标签 parallelFetch 一键（61→60），settings 域增并行拉取
+ * 开关与并行数的标签 / 描述 4 键（200→204）；
+ * 总键 1208→1210。
+ * 并行数描述删「（1–8，默认 4）」区间提示（2026-11-26 用户裁定）：
+ * settings 域 parallelFetchConcurrencyDesc 改值不改键；
+ * 批量导入入口页候选改图标触发（复用 BaseUrl 候选原语，2026-11-26 用户
+ * 裁定）：workspace 域删候选清单 listbox 无障碍名
+ * importEntryCandidatesList、增右缘触发钮名 importEntryCandidatesOpen
+ * （61 不变，键名集合变化）；
+ * 并行拉取设置迁通用组独立「同步」小节（2026-11-26 用户裁定）：settings
+ * 域增小节标题 syncSectionTitle 一键（204→205），parallelFetch 四键消费
+ * 点随迁不改键；
+ * 总键 1210→1211。
+ * 0.9.3 评审修复批二（2026-11-27 用户裁定「全按推荐」）：settings 域增
+ * 回滚方向等待重启横幅文案 updateRollbackReadyWaiting 一键（205→206）；
+ * workspace 域增候选清单存储上限提示 importEntryCandidatesStorageFull
+ * 一键（61→62）；
+ * 总键 1211→1213。
  */
-const TOTAL_KEYS = 1189
+const TOTAL_KEYS = 1213
 
 /** 与 core.ts lookup 同口径的叶子判定：string 或含 other 键的复数节点 */
 function walkKeys(node: unknown, prefix: string, out: string[]): void {

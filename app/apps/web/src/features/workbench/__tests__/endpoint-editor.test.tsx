@@ -93,6 +93,9 @@ let storedDraft: {
   pathOverride?: string | null
 }
 
+/** endpoint.doc 桩（Body 页签自动定位的判定输入；null＝手工接口形态） */
+let endpointDocPayload: unknown = null
+
 function stubInvokes() {
   invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
     if (cmd === 'workspace.list') {
@@ -110,6 +113,7 @@ function stubInvokes() {
       })
     }
     if (cmd === 'tree.get') return Promise.resolve(TREE)
+    if (cmd === 'endpoint.doc') return Promise.resolve(endpointDocPayload)
     if (cmd === 'user_data.get') {
       return Promise.resolve({
         serviceId: 's1',
@@ -225,6 +229,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   storedDraft = { body: null, params: '[]', headers: '[]', timeoutSeconds: null, auth: null }
+  endpointDocPayload = null
   stubInvokes()
   clipboardState.writeText = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal(
@@ -1718,6 +1723,19 @@ describe('从 cURL 导入（⋯菜单 → 粘贴对话框 → 新草稿 Tab）',
     })
     expect(screen.queryByTestId('curl-import-error')).not.toBeInTheDocument()
   })
+
+  it('粘贴文本域限宽：内层网格可收缩、固有宽度贡献封顶、弹窗兜底裁剪', async () => {
+    renderEditor()
+    await waitForDraftReady()
+    const dialog = await openImportDialog()
+    const input = screen.getByTestId('curl-import-input')
+    // 文本域固有宽度（field-sizing: content）封顶，超宽行在框内换行
+    expect(input).toHaveClass('max-w-full')
+    // 弹窗网格的直接子项（form）可收缩
+    expect(input.parentElement).toHaveClass('min-w-0')
+    // 内容容器裁剪兜底：收缩防线失效时超宽内容不飘出弹窗
+    expect(dialog).toHaveClass('overflow-hidden')
+  })
 })
 
 describe('另存为新接口（⋯菜单，手工 / 同步两侧）', () => {
@@ -1792,6 +1810,207 @@ describe('另存为新接口（⋯菜单，手工 / 同步两侧）', () => {
     expect(item).toHaveAttribute('data-disabled')
     fireEvent.click(item)
     expect(invokeMock.mock.calls.some(([cmd]) => cmd === 'endpoint.create_manual')).toBe(false)
+  })
+})
+
+describe('Body 页签自动定位（form-data 接口）', () => {
+  /** OpenAPI 3.0 multipart 定义的 endpoint.doc 桩形态 */
+  function stubMultipartDoc(): void {
+    endpointDocPayload = {
+      title: '文件上传',
+      parameters: [],
+      requestBody: {
+        contentType: 'multipart/form-data',
+        required: true,
+        schema: {
+          schemaType: 'object',
+          truncated: false,
+          required: ['file'],
+          enumValues: [],
+          properties: [
+            [
+              'file',
+              {
+                schemaType: 'string',
+                truncated: false,
+                required: [],
+                enumValues: [],
+                properties: [],
+              },
+            ],
+          ],
+        },
+      },
+      responses: [],
+    }
+  }
+
+  /** Swagger 2.0 formData 参数定义（无 requestBody）的 endpoint.doc 桩形态 */
+  function stubFormDataParamDoc(): void {
+    endpointDocPayload = {
+      title: '文件上传',
+      parameters: [
+        {
+          name: 'file',
+          location: 'formData',
+          required: true,
+          paramType: 'file',
+        },
+      ],
+      responses: [],
+    }
+  }
+
+  const activeTabName = () =>
+    ['Params', 'Body', 'Headers', 'Auth'].find(
+      (name) => screen.getByRole('tab', { name }).getAttribute('aria-selected') === 'true',
+    )
+
+  it('multipart 定义且草稿已是 form-data 信封：挂载即落 Body 页签，form 行直接可见', async () => {
+    stubMultipartDoc()
+    storedDraft = {
+      body: '{"kind":"form-data","rows":[{"name":"file","value":"","type":"file","description":"上传的文件"}]}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    renderEditor()
+    await waitForDraftReady()
+    await vi.waitFor(() => {
+      expect(activeTabName()).toBe('Body')
+    })
+    // Body 页签无需点击即已挂载 form 行编辑面：file 行类型随文档、值格是
+    // 「选择文件」入口（无手填路径输入）
+    expect(screen.getByLabelText('参数名 1')).toHaveValue('file')
+    expect(screen.getByLabelText('类型 1')).toHaveTextContent('file')
+    expect(screen.getByTestId('kv-pick-file')).toBeInTheDocument()
+  })
+
+  it('Swagger 2.0 formData 参数定义（无 requestBody）同口径落 Body', async () => {
+    stubFormDataParamDoc()
+    storedDraft = {
+      body: '{"kind":"form-data","rows":[{"name":"file","value":"","type":"file"}]}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    renderEditor()
+    await waitForDraftReady()
+    await vi.waitFor(() => {
+      expect(activeTabName()).toBe('Body')
+    })
+  })
+
+  it('用户已切过页签（store 记忆）：不被强制切换', async () => {
+    stubMultipartDoc()
+    storedDraft = {
+      body: '{"kind":"form-data","rows":[{"name":"file","value":""}]}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    const tab = makeTab()
+    useTabsStore.setState({
+      tabs: [tab],
+      activeTabId: tab.id,
+      editorTabs: { [tab.id]: 'params' },
+    })
+    renderEditor(tab)
+    await waitForDraftReady()
+    await vi.waitFor(() => {
+      expect(activeTabName()).toBe('Params')
+    })
+  })
+
+  it('body 草稿是其他内容（json 信封＝用户已有草稿）：维持 Params 默认', async () => {
+    stubMultipartDoc()
+    storedDraft = {
+      body: '{"kind":"json","text":"{}"}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    renderEditor()
+    await waitForDraftReady()
+    await actAdvance(20)
+    expect(activeTabName()).toBe('Params')
+  })
+
+  it('非 multipart 定义（手选 form 信封的 JSON 接口）：维持 Params 默认', async () => {
+    endpointDocPayload = {
+      title: '创建用户',
+      parameters: [],
+      requestBody: {
+        contentType: 'application/json',
+        required: true,
+        schema: {
+          schemaType: 'object',
+          truncated: false,
+          required: [],
+          enumValues: [],
+          properties: [],
+        },
+      },
+      responses: [],
+    }
+    storedDraft = {
+      body: '{"kind":"form-data","rows":[{"name":"f","value":"v"}]}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    renderEditor()
+    await waitForDraftReady()
+    await actAdvance(20)
+    expect(activeTabName()).toBe('Params')
+  })
+
+  it('Body 内编辑 form 行（未点过页签）：页签保持在 Body 不被拽走', async () => {
+    stubMultipartDoc()
+    storedDraft = {
+      body: '{"kind":"form-data","rows":[{"name":"note","value":"","type":"string"}]}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    renderEditor()
+    await waitForDraftReady()
+    await vi.waitFor(() => {
+      expect(activeTabName()).toBe('Body')
+    })
+    // 编辑行值（不点页签）：派生输入不变，页签保持 Body
+    fireEvent.change(screen.getByLabelText('参数值 1'), { target: { value: '发票' } })
+    await actAdvance(500)
+    expect(activeTabName()).toBe('Body')
+    expect(useTabsStore.getState().editorTabs).toEqual({})
+  })
+
+  it('Body 内切换类型（未点过页签）：页签记忆钉在 Body，视图不被拽回 Params', async () => {
+    stubMultipartDoc()
+    storedDraft = {
+      body: '{"kind":"form-data","rows":[{"name":"file","value":""}]}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    const tab = makeTab()
+    renderEditor(tab)
+    await waitForDraftReady()
+    await vi.waitFor(() => {
+      expect(activeTabName()).toBe('Body')
+    })
+    // 类型行切到 JSON：改写草稿 kind 前先把页签记忆钉在 Body
+    fireEvent.click(screen.getByRole('tab', { name: 'JSON' }))
+
+    expect(activeTabName()).toBe('Body')
+    expect(useTabsStore.getState().editorTabs[tab.id]).toBe('body')
   })
 })
 

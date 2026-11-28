@@ -21,8 +21,10 @@ export const sync = {
     selectFooterCount: '已选 {selected} / {total} 个服务',
     noDocUrl: '无文档地址 · 不可同步',
     startSync: '开始同步 · {count} 服务',
-    // 拉取运行（串联编排：活动面板呈现当前服务与总进度）
+    // 拉取运行（活动面板呈现进行中的服务与总进度）
     runActivity: '正在拉取 · {name}',
+    // 多个服务同时在途（并行编排）时的活动面板标题
+    runActivityParallel: '并行拉取中 · {count} 个进行中',
     runElapsed: '已用时',
     runQueued: '排队中',
     runFetching: '拉取中…',

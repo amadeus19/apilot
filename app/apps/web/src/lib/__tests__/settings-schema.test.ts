@@ -18,6 +18,7 @@ describe('parseSettings（Zod 校验）', () => {
       logDir: { path: 'D:\\Logs' },
       updateSource: { kind: 'folder', path: '\\\\server\\share', baseUrl: null, mirrorPrefix: '' },
       autoCheckUpdates: { enabled: false },
+      syncParallelFetch: { enabled: true, concurrency: 2 },
     })
     expect(parsed.theme).toEqual({ preference: 'dark', accent: 'teal' })
     expect(parsed.locale).toEqual({ preference: 'en' })
@@ -31,6 +32,7 @@ describe('parseSettings（Zod 校验）', () => {
       mirrorPrefix: '',
     })
     expect(parsed.autoCheckUpdates).toEqual({ enabled: false })
+    expect(parsed.syncParallelFetch).toEqual({ enabled: true, concurrency: 2 })
     expect(parsed.invalidKeys).toEqual([])
   })
 
@@ -38,6 +40,14 @@ describe('parseSettings（Zod 校验）', () => {
     const parsed = parseSettings({})
     expect(parsed.theme).toEqual(SETTINGS_DEFAULTS.theme)
     expect(parsed.locale).toEqual(SETTINGS_DEFAULTS.locale)
+    // 首装默认云服务源：baseUrl null = 内置默认仓库地址，path 不预置
+    expect(parsed.updateSource).toEqual({
+      kind: 'cloud',
+      path: null,
+      baseUrl: null,
+      mirrorPrefix: '',
+    })
+    expect(parsed.syncParallelFetch).toEqual({ enabled: false, concurrency: 4 })
     expect(parsed.invalidKeys).toEqual([])
   })
 
@@ -178,6 +188,96 @@ describe('parseSettings（Zod 校验）', () => {
     const brokenType = parseSettings({ closeBehavior: { action: 42 } })
     expect(brokenType.closeBehavior).toEqual(SETTINGS_DEFAULTS.closeBehavior)
     expect(brokenType.invalidKeys).toEqual(['closeBehavior'])
+  })
+
+  it('syncParallelFetch：开关与并发数校验，缺失键 / 缺字段静默合并默认，越界判脏回退默认并登记', () => {
+    expect(
+      parseSettings({ syncParallelFetch: { enabled: true, concurrency: 6 } }).syncParallelFetch,
+    ).toEqual({ enabled: true, concurrency: 6 })
+    // 键本身缺失＝新库形态：默认关闭 + 默认并发，不算脏
+    expect(parseSettings({}).syncParallelFetch).toEqual({ enabled: false, concurrency: 4 })
+
+    // 缺字段与默认合并（沿 autoCheckUpdates / closeBehavior 等偏好键的先例）：
+    // enabled 缺＝关、concurrency 缺＝默认 4，不算脏、不登记
+    const missingField = parseSettings({ syncParallelFetch: { enabled: true } })
+    expect(missingField.syncParallelFetch).toEqual({ enabled: true, concurrency: 4 })
+    const emptyField = parseSettings({ syncParallelFetch: {} })
+    expect(emptyField.syncParallelFetch).toEqual({ enabled: false, concurrency: 4 })
+    expect(emptyField.invalidKeys).toEqual([])
+
+    // 类型错（非布尔 / 非对象 / null）判脏：回退默认并登记键名
+    for (const dirty of [{ enabled: 'yes' }, { enabled: 1 }, true, null]) {
+      const parsed = parseSettings({ syncParallelFetch: dirty })
+      expect(parsed.syncParallelFetch).toEqual({ enabled: false, concurrency: 4 })
+      expect(parsed.invalidKeys).toEqual(['syncParallelFetch'])
+    }
+
+    // 并发数有界（整数 1–8）：非整数 / 低于下界 / 高于上界均整键判脏回默认
+    for (const badConcurrency of [0, 9, 2.5, '4', null]) {
+      const parsed = parseSettings({
+        syncParallelFetch: { enabled: true, concurrency: badConcurrency },
+      })
+      expect(parsed.syncParallelFetch).toEqual({ enabled: false, concurrency: 4 })
+      expect(parsed.invalidKeys).toEqual(['syncParallelFetch'])
+    }
+
+    // 默认值＝关闭 + 默认并发 4（关闭时同步保持逐个串行）
+    expect(SETTINGS_DEFAULTS.syncParallelFetch).toEqual({ enabled: false, concurrency: 4 })
+  })
+
+  it('importEntryUrlCandidates：候选清单回灌，缺失键 / 缺字段 = 默认空清单', () => {
+    expect(
+      parseSettings({ importEntryUrlCandidates: { items: ['/swagger/index.html'] } })
+        .importEntryUrlCandidates,
+    ).toEqual({ items: ['/swagger/index.html'] })
+    // 键本身缺失＝新库形态：默认空清单，不算脏
+    expect(parseSettings({}).importEntryUrlCandidates).toEqual({ items: [] })
+    // 缺 items 字段与默认合并（沿 syncParallelFetch 等偏好键的先例）：
+    // 不算脏、不登记
+    const missingField = parseSettings({ importEntryUrlCandidates: {} })
+    expect(missingField.importEntryUrlCandidates).toEqual({ items: [] })
+    expect(missingField.invalidKeys).toEqual([])
+
+    expect(SETTINGS_DEFAULTS.importEntryUrlCandidates).toEqual({ items: [] })
+  })
+
+  it('importEntryUrlCandidates：越界值（数组超长 / 元素空串 / 元素超限）整体判脏回退默认并登记', () => {
+    // 数组超过 32 条
+    const tooMany = Array.from({ length: 33 }, (_, i) => `https://host${i}/swagger`)
+    const overCount = parseSettings({ importEntryUrlCandidates: { items: tooMany } })
+    expect(overCount.importEntryUrlCandidates).toEqual({ items: [] })
+    expect(overCount.invalidKeys).toEqual(['importEntryUrlCandidates'])
+
+    // 元素空串（空串地址无业务语义）
+    const blank = parseSettings({ importEntryUrlCandidates: { items: [''] } })
+    expect(blank.importEntryUrlCandidates).toEqual({ items: [] })
+    expect(blank.invalidKeys).toEqual(['importEntryUrlCandidates'])
+
+    // 元素超过 2048 字符
+    const tooLong = parseSettings({
+      importEntryUrlCandidates: { items: ['x'.repeat(2049)] },
+    })
+    expect(tooLong.importEntryUrlCandidates).toEqual({ items: [] })
+    expect(tooLong.invalidKeys).toEqual(['importEntryUrlCandidates'])
+
+    // 上界内的合法值放行（恰好 32 条、恰好 2048 字符）
+    const atCount = Array.from({ length: 32 }, (_, i) => `https://host${i}/swagger`)
+    expect(
+      parseSettings({ importEntryUrlCandidates: { items: atCount } }).importEntryUrlCandidates,
+    ).toEqual({ items: atCount })
+    const atLength = parseSettings({
+      importEntryUrlCandidates: { items: ['x'.repeat(2048)] },
+    })
+    expect(atLength.importEntryUrlCandidates).toEqual({ items: ['x'.repeat(2048)] })
+    expect(atLength.invalidKeys).toEqual([])
+  })
+
+  it('importEntryUrlCandidates：非对象 / items 非数组类型错回退默认并登记', () => {
+    for (const dirty of [true, null, { items: 'nope' }, { items: [42] }]) {
+      const parsed = parseSettings({ importEntryUrlCandidates: dirty })
+      expect(parsed.importEntryUrlCandidates).toEqual({ items: [] })
+      expect(parsed.invalidKeys).toEqual(['importEntryUrlCandidates'])
+    }
   })
 
   it('http：缺失键回退默认（不限制 / 跟随 / 校验 / 无代理）', () => {

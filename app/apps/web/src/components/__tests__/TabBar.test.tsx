@@ -6,6 +6,8 @@ import { TabBar } from '../layout/TabBar'
 import { createQueryWrapper } from '@/test/render-providers'
 import { makeEndpointNodeId } from '@/lib/tree-identity'
 import { useResponseStore } from '@/features/http/response.store'
+import { useDraftStore, type EndpointDraftData } from '@/features/workbench/draft.store'
+import { useVariableStore } from '@/stores/variable.store'
 import { useTabsStore, WORKSPACE_SETTINGS_TAB_ID } from '@/stores/tabs.store'
 
 // TabBar 订阅树全量（Tab 方法徽章数据源）：测试环境无 Tauri，query 静默失败即可
@@ -165,5 +167,256 @@ describe('TabBar（消费 tabs store）', () => {
       })
     })
     expect(within(tabs[0]!).queryByTestId('tabbar-tab-spinner')).not.toBeInTheDocument()
+  })
+})
+
+describe('TabBar 拖拽重排与键盘移动通道', () => {
+  /** jsdom 拖拽事件无 dataTransfer：fireEvent 形态参照 kv-editor 拖拽测试 */
+  const dataTransfer = { setData: vi.fn(), effectAllowed: '' }
+
+  function openThreeTabs(): void {
+    const store = useTabsStore.getState()
+    store.openEndpoint({ serviceId: 's1', key: 'k1', title: '接口A' }, 'persistent')
+    store.openEndpoint({ serviceId: 's1', key: 'k2', title: '接口B' }, 'persistent')
+    store.openEndpoint({ serviceId: 's1', key: 'k3', title: '接口C' }, 'persistent')
+  }
+
+  /**
+   * 悬停点几何 mock：jsdom 无 DragEvent 构造、fireEvent 也注入不了 clientX，
+   * 需要控制悬停半区的用例改由 fireDragOver / fireDrop 手派事件携带坐标，
+   * 此 mock 提供 width 100 的度量（left 0，clientX 30＝左半 ratio 0.3、
+   * 70＝右半 0.7）。不 mock 时几何全 0，组件回退 ratio 0.5＝后半。
+   */
+  function mockTabRect(): void {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      width: 100,
+    } as DOMRect)
+  }
+
+  /** jsdom 无 DragEvent 且 fireEvent 注入不了 clientX：手派原生事件携带坐标 */
+  function fireDragOver(element: Element, clientX: number): void {
+    const event = new Event('dragover', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clientX', { value: clientX })
+    act(() => {
+      element.dispatchEvent(event)
+    })
+  }
+
+  function fireDrop(element: Element, clientX: number): void {
+    const event = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clientX', { value: clientX })
+    act(() => {
+      element.dispatchEvent(event)
+    })
+  }
+
+  it('dragStart → dragOver → drop：松手按落点调用 store 的 reorder', () => {
+    openThreeTabs()
+    render(<TabBar />, { wrapper: createQueryWrapper() })
+    const [rowA, rowB] = screen.getAllByTestId('tabbar-tab')
+    // 源 A（index 0）悬停 B（index 1）：jsdom 无几何度量，ratio 回退后半
+    // ＝插到目标之后（B 的右缘）→ A 落到 B 之后
+    fireEvent.dragStart(rowA!, { dataTransfer })
+    fireEvent.dragOver(rowB!, { dataTransfer })
+    fireEvent.drop(rowB!, { dataTransfer })
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual([
+      '接口B',
+      '接口A',
+      '接口C',
+    ])
+  })
+
+  it('目标左半悬停＝插到目标之前：虚影占位显示在插入位置，落位后清除', () => {
+    openThreeTabs()
+    render(<TabBar />, { wrapper: createQueryWrapper() })
+    mockTabRect()
+    const [rowA, , rowC] = screen.getAllByTestId('tabbar-tab')
+    fireEvent.dragStart(rowA!, { dataTransfer })
+    // 悬停 C 左半（clientX 30 / width 100＝ratio 0.3）
+    fireDragOver(rowC!, 30)
+    // 虚影占位在 C 之前（DOM 序：A B 虚影 C）
+    const placeholder = screen.getByTestId('tabbar-drop-placeholder')
+    expect(placeholder.previousElementSibling).toHaveTextContent('接口B')
+    expect(placeholder.nextElementSibling).toHaveTextContent('接口C')
+    fireDrop(rowC!, 30)
+    vi.restoreAllMocks()
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual([
+      '接口B',
+      '接口A',
+      '接口C',
+    ])
+    expect(screen.queryByTestId('tabbar-drop-placeholder')).not.toBeInTheDocument()
+  })
+
+  it('拖拽中途取消（dragEnd）虚影清除；拖拽中的源标签半透明标记', () => {
+    openThreeTabs()
+    render(<TabBar />, { wrapper: createQueryWrapper() })
+    const [rowA, rowB] = screen.getAllByTestId('tabbar-tab')
+    fireEvent.dragStart(rowA!, { dataTransfer })
+    expect(rowA).toHaveClass('opacity-40')
+    fireEvent.dragOver(rowB!, { dataTransfer })
+    expect(screen.getByTestId('tabbar-drop-placeholder')).toBeInTheDocument()
+    fireEvent.dragEnd(rowA!, { dataTransfer })
+    expect(screen.queryByTestId('tabbar-drop-placeholder')).not.toBeInTheDocument()
+    expect(rowA).not.toHaveClass('opacity-40')
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual([
+      '接口A',
+      '接口B',
+      '接口C',
+    ])
+  })
+
+  it('原位落点（拖自身左半右半、左邻右半）不下发 reorder、虚影不显示', () => {
+    const store = useTabsStore.getState()
+    store.openEndpoint({ serviceId: 's1', key: 'k1', title: '接口A' }, 'persistent')
+    store.openEndpoint({ serviceId: 's1', key: 'k2', title: '接口B' }, 'persistent')
+    render(<TabBar />, { wrapper: createQueryWrapper() })
+    mockTabRect()
+    const [rowA, rowB] = screen.getAllByTestId('tabbar-tab')
+    // 拖自身左半（clientX 30）＝原位
+    fireEvent.dragStart(rowA!, { dataTransfer })
+    fireDragOver(rowA!, 30)
+    expect(screen.queryByTestId('tabbar-drop-placeholder')).not.toBeInTheDocument()
+    fireDrop(rowA!, 30)
+    // 拖自身右半（clientX 70）＝插到自己右缘即原位
+    fireEvent.dragStart(rowA!, { dataTransfer })
+    fireDragOver(rowA!, 70)
+    expect(screen.queryByTestId('tabbar-drop-placeholder')).not.toBeInTheDocument()
+    fireDrop(rowA!, 70)
+    // 拖 A 悬停 B 左半＝插到 B 之前即 A 原位
+    fireEvent.dragStart(rowA!, { dataTransfer })
+    fireDragOver(rowB!, 30)
+    expect(screen.queryByTestId('tabbar-drop-placeholder')).not.toBeInTheDocument()
+    fireDrop(rowB!, 30)
+    vi.restoreAllMocks()
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual(['接口A', '接口B'])
+  })
+
+  it('拖过其他标签出现虚影后拖回源自身：陈旧虚影清除', () => {
+    openThreeTabs()
+    render(<TabBar />, { wrapper: createQueryWrapper() })
+    const [rowA, rowB] = screen.getAllByTestId('tabbar-tab')
+    fireEvent.dragStart(rowA!, { dataTransfer })
+    // 悬停 B（无几何度量回退后半）＝插到 B 之后 → 虚影出现
+    fireEvent.dragOver(rowB!, { dataTransfer })
+    expect(screen.getByTestId('tabbar-drop-placeholder')).toBeInTheDocument()
+    // 拖回源 A 自身：换算为原位（落点计划为 null），先前落点的虚影占位应清除
+    fireEvent.dragOver(rowA!, { dataTransfer })
+    expect(screen.queryByTestId('tabbar-drop-placeholder')).not.toBeInTheDocument()
+  })
+
+  it('预览标签可拖动：重排不改预览标记，全局唯一预览槽位随行走（回归）', () => {
+    const store = useTabsStore.getState()
+    store.openEndpoint({ serviceId: 's1', key: 'k1', title: '接口A' }, 'persistent')
+    store.openEndpoint({ serviceId: 's1', key: 'k2', title: '接口B' }, 'preview')
+    store.openEndpoint({ serviceId: 's1', key: 'k3', title: '接口C' }, 'persistent')
+    render(<TabBar />, { wrapper: createQueryWrapper() })
+    const tabB = makeEndpointNodeId('s1', 'k2')
+    const [, rowB] = screen.getAllByTestId('tabbar-tab')
+    expect(rowB).toHaveAttribute('data-preview')
+    // 拖预览 B（index 1）到末位（jsdom 无几何度量，ratio 回退后半＝插到目标
+    // 之后）：预览标记随行走
+    fireEvent.dragStart(rowB!, { dataTransfer })
+    fireEvent.dragOver(screen.getAllByTestId('tabbar-tab')[2]!, { dataTransfer })
+    fireEvent.drop(screen.getAllByTestId('tabbar-tab')[2]!, { dataTransfer })
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual([
+      '接口A',
+      '接口C',
+      '接口B',
+    ])
+    expect(useTabsStore.getState().tabs[2]).toMatchObject({ id: tabB, preview: true })
+    // 打开新预览 Tab：替换发生在预览标签的当前位置（末位），非固定槽位
+    store.openEndpoint({ serviceId: 's1', key: 'k4', title: '接口D' }, 'preview')
+    const tabs = useTabsStore.getState().tabs
+    expect(tabs.map((tab) => tab.title)).toEqual(['接口A', '接口C', '接口D'])
+    expect(tabs[2]).toMatchObject({ id: makeEndpointNodeId('s1', 'k4'), preview: true })
+  })
+
+  it('重排不清响应条目、草稿与 BaseUrl 覆写（清理订阅按存活 id 集合判定，回归）', () => {
+    useDraftStore.setState({ drafts: {} })
+    useVariableStore.setState({ baseUrlOverrides: {} })
+    const store = useTabsStore.getState()
+    store.openEndpoint({ serviceId: 's1', key: 'k1', title: '接口A' }, 'persistent')
+    store.openEndpoint({ serviceId: 's1', key: 'k2', title: '接口B' }, 'persistent')
+    const tabA = makeEndpointNodeId('s1', 'k1')
+    useResponseStore.setState({
+      entries: { [tabA]: { phase: 'sending', result: null, error: null, startedAt: Date.now() } },
+    })
+    const draftData: EndpointDraftData = {
+      method: 'GET',
+      pathTemplate: '/ping',
+      paramsJson: '[]',
+      headersJson: '[]',
+      body: null,
+      bodyTruncated: false,
+      sensitiveHeaderNames: [],
+      sourceServiceId: 's1',
+    }
+    useDraftStore.setState({ drafts: { [tabA]: draftData } })
+    useVariableStore.setState({ baseUrlOverrides: { [tabA]: 'https://override.example' } })
+    render(<TabBar />, { wrapper: createQueryWrapper() })
+    const [rowA, rowB] = screen.getAllByTestId('tabbar-tab')
+    fireEvent.dragStart(rowA!, { dataTransfer })
+    fireEvent.dragOver(rowB!, { dataTransfer })
+    fireEvent.drop(rowB!, { dataTransfer })
+    // 重排只动顺序：三个按存活 id 清理的条目原样保留
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual(['接口B', '接口A'])
+    expect(useResponseStore.getState().entries[tabA]?.phase).toBe('sending')
+    expect(useDraftStore.getState().drafts[tabA]?.pathTemplate).toBe('/ping')
+    expect(useVariableStore.getState().baseUrlOverrides[tabA]).toBe('https://override.example')
+  })
+
+  it('键盘：焦点在标签上时 Alt+←/→ 左右移一位，不改激活、首末位不越界', () => {
+    openThreeTabs()
+    render(<TabBar />, { wrapper: createQueryWrapper() })
+    // 初始激活＝最后打开的 C：移动 B 不改激活指针
+    const activeC = makeEndpointNodeId('s1', 'k3')
+    const [rowA, rowB] = screen.getAllByTestId('tabbar-tab')
+    // B 左移一位
+    fireEvent.keyDown(rowB!, { key: 'ArrowLeft', altKey: true })
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual([
+      '接口B',
+      '接口A',
+      '接口C',
+    ])
+    expect(useTabsStore.getState().activeTabId).toBe(activeC)
+    // B 已在首位：Alt+← 不越界
+    fireEvent.keyDown(rowB!, { key: 'ArrowLeft', altKey: true })
+    expect(useTabsStore.getState().tabs[0]?.title).toBe('接口B')
+    // Alt+→ 移回原位
+    fireEvent.keyDown(rowB!, { key: 'ArrowRight', altKey: true })
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual([
+      '接口A',
+      '接口B',
+      '接口C',
+    ])
+    // 末位标签 Alt+→ 不越界
+    const rowC = screen.getAllByTestId('tabbar-tab')[2]!
+    fireEvent.keyDown(rowC, { key: 'ArrowRight', altKey: true })
+    expect(useTabsStore.getState().tabs[2]?.title).toBe('接口C')
+    expect(rowA).toBeInTheDocument()
+  })
+
+  it('无 Alt 修饰的方向键不移动（容器仍走切换激活）；焦点不在标签上时 Alt 移动不触发', () => {
+    openThreeTabs()
+    render(<TabBar />, { wrapper: createQueryWrapper() })
+    const [, rowB] = screen.getAllByTestId('tabbar-tab')
+    // 无 Alt 的 →：容器级切换激活（B → C），顺序不动
+    fireEvent.keyDown(rowB!, { key: 'ArrowRight' })
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual([
+      '接口A',
+      '接口B',
+      '接口C',
+    ])
+    expect(useTabsStore.getState().activeTabId).toBe(makeEndpointNodeId('s1', 'k3'))
+    // 焦点不在标签上（对 tablist 容器派发，模拟容器自身持有焦点）：标签级
+    // 移动 handler 不经手，容器对 Alt 修饰放行——顺序不动
+    fireEvent.keyDown(screen.getByRole('tablist'), { key: 'ArrowLeft', altKey: true })
+    expect(useTabsStore.getState().tabs.map((tab) => tab.title)).toEqual([
+      '接口A',
+      '接口B',
+      '接口C',
+    ])
   })
 })

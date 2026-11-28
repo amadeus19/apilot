@@ -61,7 +61,8 @@ export const errors = {
   IMPORT_PAGE_UNRECOGNIZED:
     '未识别的入口页：未发现 swagger 文档引用；请改为手动新建服务，再通过同步拉取导入',
   SYNC_SERVICE_UNREACHABLE: '服务不可达，请检查网络与文档地址',
-  SYNC_BAD_SWAGGER: '拉取的文档不是可用的 Swagger / OpenAPI 文档',
+  SYNC_BAD_SWAGGER:
+    '文档地址返回的不是 OpenAPI/Swagger JSON（可能拿到了网页），请核对文档地址指向文档本身',
   SYNC_NO_SNAPSHOT: '服务尚无同步快照，请先执行同步拉取',
   BACKUP_EXPORT_WRITE_FAILED: '备份导出失败，写入目标路径时出错',
   BACKUP_INVALID_ZIP: '所选文件不是有效的备份包',

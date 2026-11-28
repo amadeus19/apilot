@@ -8,6 +8,7 @@ import { useSettingsStore } from '@/stores/settings.store'
 import { useTabsStore, type TabMeta } from '@/stores/tabs.store'
 import { workbenchKeys } from '@/services/workbench-api'
 import { variableKeys } from '@/features/variables/variable-api'
+import { useUpdateFlow } from '@/features/update/use-update-flow'
 
 import { CommandPaletteDialog } from '../command-palette'
 import { useCommandsStore } from '../commands.store'
@@ -61,6 +62,7 @@ beforeEach(() => {
 
 afterEach(() => {
   useCommandsStore.setState({ commands: [], paletteOpen: false })
+  useUpdateFlow.getState().reset()
 })
 
 describe('命令面板', () => {
@@ -109,6 +111,17 @@ describe('命令面板', () => {
     const input = screen.getByRole('combobox')
     fireEvent.change(input, { target: { value: '不存在的命令xyz' } })
     expect(screen.getByText('无匹配命令')).toBeInTheDocument()
+  })
+
+  it('下载进行中不列出「检查更新」（手动入口与状态机忙区间同口径门控）', () => {
+    act(() => {
+      useUpdateFlow.setState({ phase: 'downloading' })
+    })
+    render(<PaletteHost />, { wrapper: createQueryWrapper() })
+    pressCtrlShiftP()
+    const list = screen.getByTestId('command-palette-list')
+    expect(within(list).getByText('打开设置')).toBeInTheDocument()
+    expect(within(list).queryByText('检查更新')).not.toBeInTheDocument()
   })
 })
 

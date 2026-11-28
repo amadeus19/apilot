@@ -402,6 +402,7 @@ pub fn run() {
       commands::system::check_update_source,
       commands::system::check_updates,
       commands::system::download_update,
+      commands::system::cancel_update_download,
       commands::system::install_update,
       commands::system::list_staged_updates,
       commands::system::discard_staged_update,

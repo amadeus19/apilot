@@ -21,6 +21,8 @@ export const sync = {
     noDocUrl: 'No doc URL · cannot sync',
     startSync: 'Start sync · {count} services',
     runActivity: 'Fetching · {name}',
+    // Activity panel title while several services are in flight (parallel schedule)
+    runActivityParallel: 'Fetching in parallel · {count} in progress',
     runElapsed: 'elapsed',
     runQueued: 'Queued',
     runFetching: 'Fetching…',

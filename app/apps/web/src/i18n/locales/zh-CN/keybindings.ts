@@ -11,5 +11,4 @@ export const keybindings = {
   unbound: '未绑定',
   capturingHint: '按下新键位…（Esc 取消）',
   conflictWith: '已绑定给「{name}」，请先改绑该命令',
-  sectionHint: '组件交互键（树导航、输入候选、Esc 分级等）为固定交互原语，不在自定义范围。',
 } as const

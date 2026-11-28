@@ -18,6 +18,7 @@ import {
   variableKeys,
   variableListBaseUrls,
 } from './variable-api'
+import { CANDIDATE_TRIGGER_CLASS } from './candidate-trigger'
 
 /**
  * BaseUrl 候选与接口级覆写控件（spec 定案：候选＝纯 GUI 备选清单，删除候选
@@ -30,17 +31,27 @@ import {
  *   候选在工作空间设置页维护）；点选＝设置该 Tab 的内存覆写（发送链消费
  *   归 Resolver 发送票据，本控件只落会话态），行尾会话档钮＝设置所有 Tab
  *   生效的会话档。
+ *
+ * 候选行 / 新增行为跨域共用原语（BaseUrl 域与批量导入的入口页候选域
+ * 共用），文案经 props 注入；写穿通道由消费方自持。触发钮样式两变体
+ * （右缘悬浮显形 / 左缘常驻）统一收敛在 `./candidate-trigger`。
  */
 
-/** 候选行清单（两消费面共用呈现；行点击＝选择，onDelete 提供时行尾出 X，
+/** 候选触发钮统一样式在 `./candidate-trigger`（右缘悬浮显形 / 左缘常驻两变体）；
+ *  本文件消费右缘形态。 */
+
+/** 候选行清单（跨消费面共用呈现；行点击＝选择，onDelete 提供时行尾出 X，
  *  onPickSession 提供时行尾出会话档钮） */
-function CandidateRows({
+export function CandidateRows({
   items,
   currentUrl,
   onPick,
   onDelete,
   onPickSession,
   testIdPrefix,
+  emptyText,
+  removeLabel,
+  pickSessionLabel,
 }: {
   items: { id: string; url: string }[]
   /** 当前生效 / 覆写中的 URL（等值行打勾标识） */
@@ -51,14 +62,15 @@ function CandidateRows({
   /** 行尾「设为会话档」动作（地址栏形态专用；缺省不渲染） */
   onPickSession?: (url: string) => void
   testIdPrefix: string
+  /** 空清单提示文案（消费域注入） */
+  emptyText: string
+  /** 行内删除钮无障碍名与悬浮提示（onDelete 时必传；{url} 位标识目标行） */
+  removeLabel?: (url: string) => string
+  /** 行尾「设为会话档」钮无障碍名与悬浮提示（onPickSession 时必传） */
+  pickSessionLabel?: (url: string) => string
 }) {
-  const { t } = useI18n()
   if (items.length === 0) {
-    return (
-      <p className="px-1 py-2 text-xs text-muted-foreground">
-        {t('variables.baseUrlPicker.empty')}
-      </p>
-    )
+    return <p className="px-1 py-2 text-xs text-muted-foreground">{emptyText}</p>
   }
   return (
     <div className="flex max-h-56 flex-col overflow-y-auto" data-testid={`${testIdPrefix}-list`}>
@@ -87,8 +99,8 @@ function CandidateRows({
           {onPickSession && (
             <button
               type="button"
-              aria-label={t('variables.override.pickSession', { url: item.url })}
-              title={t('variables.override.pickSession', { url: item.url })}
+              aria-label={pickSessionLabel?.(item.url)}
+              title={pickSessionLabel?.(item.url)}
               className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground opacity-0 outline-none group-hover/cand:opacity-100 hover:text-foreground focus-visible:opacity-100"
               data-testid={`${testIdPrefix}-session-pick`}
               data-url={item.url}
@@ -104,8 +116,8 @@ function CandidateRows({
           {onDelete && (
             <button
               type="button"
-              aria-label={t('variables.baseUrlPicker.remove', { url: item.url })}
-              title={t('variables.baseUrlPicker.remove', { url: item.url })}
+              aria-label={removeLabel?.(item.url)}
+              title={removeLabel?.(item.url)}
               className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground opacity-0 outline-none group-hover/cand:opacity-100 hover:text-destructive focus-visible:opacity-100"
               data-testid={`${testIdPrefix}-delete`}
               onClick={(event) => {
@@ -122,41 +134,55 @@ function CandidateRows({
   )
 }
 
-/** 新增候选输入行（只入候选清单，不触碰生效值；回车 / 按钮提交） */
-function AddCandidateRow({
-  workspaceId,
+/** 新增候选输入行（受控草稿：写穿通道与提交拦截由消费方自持，成功清空由
+ *  消费方置空 value；回车 / 按钮提交） */
+export function AddCandidateRow({
+  value,
+  onValueChange,
+  onSubmit,
+  pending,
+  disabled,
+  maxLength,
+  placeholder,
+  buttonLabel,
   testIdPrefix,
+  onEscape,
 }: {
-  workspaceId: string
+  value: string
+  onValueChange: (value: string) => void
+  onSubmit: () => void
+  /** 提交进行中（提交按钮禁用） */
+  pending: boolean
+  /** 满额等调用方附加禁用条件（缺省不附加） */
+  disabled?: boolean
+  maxLength?: number
+  placeholder: string
+  buttonLabel: string
   testIdPrefix: string
+  /** Esc 通知（宿主为 Dialog 时截断连坐关闭；缺省不处理） */
+  onEscape?: (event: React.KeyboardEvent) => void
 }) {
-  const { t } = useI18n()
-  const queryClient = useQueryClient()
-  const [url, setUrl] = React.useState('')
-  // 提交成功即清空（失败保留输入供修改重试）
-  const addMutation = useIpcMutation({
-    mutationFn: () => variableAddBaseUrl(workspaceId, url),
-    onSuccess: (list) => {
-      queryClient.setQueryData(variableKeys.baseUrls(workspaceId), list)
-      setUrl('')
-    },
-    onError: reportError,
-  })
   const submit = () => {
-    if (url.trim() === '' || addMutation.isPending) return
-    addMutation.mutate()
+    if (value.trim() === '' || pending) return
+    onSubmit()
   }
   return (
     <div className="flex items-center gap-1 border-t border-border pt-2">
       <Input
-        value={url}
-        onChange={(event) => setUrl(event.target.value)}
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return
-          if (event.key === 'Enter') submit()
+          if (event.key === 'Enter') {
+            // 宿主为表单时（批量导入入口页）取消 Enter 的隐式提交：新增候选
+            // 的提交只走本行写穿通道，不允许穿透给外层表单的默认提交钮
+            event.preventDefault()
+            submit()
+          } else if (event.key === 'Escape') onEscape?.(event)
         }}
-        aria-label={t('variables.baseUrlPicker.addPlaceholder')}
-        placeholder={t('variables.baseUrlPicker.addPlaceholder')}
+        maxLength={maxLength}
+        aria-label={placeholder}
+        placeholder={placeholder}
         className="h-7 min-w-0 flex-1 font-mono text-xs"
         spellCheck={false}
         data-testid={`${testIdPrefix}-add-input`}
@@ -165,9 +191,9 @@ function AddCandidateRow({
         variant="outline"
         size="icon-sm"
         className="shrink-0"
-        aria-label={t('variables.baseUrlPicker.add')}
-        title={t('variables.baseUrlPicker.add')}
-        disabled={url.trim() === '' || addMutation.isPending}
+        aria-label={buttonLabel}
+        title={buttonLabel}
+        disabled={value.trim() === '' || pending || disabled}
         data-testid={`${testIdPrefix}-add-button`}
         onClick={submit}
       >
@@ -213,8 +239,23 @@ export function BaseUrlCandidatesControl({
   onPick: (url: string) => void
 }) {
   const { t } = useI18n()
+  const queryClient = useQueryClient()
   const [open, setOpen] = React.useState(false)
+  // 新增草稿受控于本消费面（写穿通道自持：成功清空、失败保留输入供修改）
+  const [draft, setDraft] = React.useState('')
   const { items, deleteMutation } = useBaseUrlCandidates(workspaceId)
+  const addMutation = useIpcMutation({
+    mutationFn: () => variableAddBaseUrl(workspaceId, draft),
+    onSuccess: (list) => {
+      queryClient.setQueryData(variableKeys.baseUrls(workspaceId), list)
+      setDraft('')
+    },
+    onError: reportError,
+  })
+  const submitDraft = () => {
+    if (draft.trim() === '' || addMutation.isPending) return
+    addMutation.mutate()
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -225,7 +266,7 @@ export function BaseUrlCandidatesControl({
             aria-label={t('variables.baseUrlPicker.openLabel')}
             title={t('variables.baseUrlPicker.openLabel')}
             data-testid="base-url-candidates-trigger"
-            className="absolute top-1/2 right-1 grid size-6 -translate-y-1/2 cursor-pointer place-items-center rounded-sm text-muted-foreground opacity-0 transition-[opacity,background-color] duration-150 outline-none group-hover/field:opacity-100 hover:bg-muted focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 aria-expanded:opacity-100 [&_svg]:pointer-events-none [&_svg]:size-3.5"
+            className={CANDIDATE_TRIGGER_CLASS}
           />
         }
       >
@@ -244,8 +285,18 @@ export function BaseUrlCandidatesControl({
             setOpen(false)
           }}
           onDelete={(id) => deleteMutation.mutate(id)}
+          emptyText={t('variables.baseUrlPicker.empty')}
+          removeLabel={(url) => t('variables.baseUrlPicker.remove', { url })}
         />
-        <AddCandidateRow workspaceId={workspaceId} testIdPrefix="base-url-candidates" />
+        <AddCandidateRow
+          value={draft}
+          onValueChange={setDraft}
+          onSubmit={submitDraft}
+          pending={addMutation.isPending}
+          placeholder={t('variables.baseUrlPicker.addPlaceholder')}
+          buttonLabel={t('variables.baseUrlPicker.add')}
+          testIdPrefix="base-url-candidates"
+        />
       </PopoverContent>
     </Popover>
   )
@@ -377,6 +428,8 @@ export function BaseUrlOverrideControl({
             setSessionBaseUrl(url)
             setOpen(false)
           }}
+          emptyText={t('variables.baseUrlPicker.empty')}
+          pickSessionLabel={(url) => t('variables.override.pickSession', { url })}
         />
       </PopoverContent>
     </Popover>

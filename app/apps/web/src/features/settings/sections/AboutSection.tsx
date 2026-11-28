@@ -18,7 +18,7 @@ type ChangelogType = 'new' | 'improved' | 'fixed'
 type ChangelogItem = { type: ChangelogType; itemKey: DictKey }
 
 /** 一个版本的卡片数据：版本号（v 前缀）＋发布徽章文案键（日期 YYYY-MM）
- * ＋导语键（0.9.1 起导语为双语两行，换行经 whitespace-pre-line 渲染）＋条目列表 */
+ * ＋导语键（每语言一句单行文案）＋条目列表 */
 type ChangelogVersion = {
   version: string
   dateKey: DictKey
@@ -54,20 +54,19 @@ const CHANGELOG: ReadonlyArray<ChangelogVersion> = [
       { type: 'new', itemKey: 'settings.changelogV091Item7' },
       { type: 'new', itemKey: 'settings.changelogV091Item8' },
       { type: 'new', itemKey: 'settings.changelogV091Item9' },
-      { type: 'improved', itemKey: 'settings.changelogV091Item10' },
     ],
   },
   {
-    version: 'v0.1.0',
-    dateKey: 'settings.changelogV010Date',
-    introKey: 'settings.changelogV010Intro',
+    version: 'v0.9.0',
+    dateKey: 'settings.changelogV090Date',
+    introKey: 'settings.changelogV090Intro',
     items: [
-      { type: 'new', itemKey: 'settings.changelogV010Item1' },
-      { type: 'new', itemKey: 'settings.changelogV010Item2' },
-      { type: 'new', itemKey: 'settings.changelogV010Item3' },
-      { type: 'new', itemKey: 'settings.changelogV010Item4' },
-      { type: 'new', itemKey: 'settings.changelogV010Item5' },
-      { type: 'new', itemKey: 'settings.changelogV010Item6' },
+      { type: 'new', itemKey: 'settings.changelogV090Item1' },
+      { type: 'new', itemKey: 'settings.changelogV090Item2' },
+      { type: 'new', itemKey: 'settings.changelogV090Item3' },
+      { type: 'new', itemKey: 'settings.changelogV090Item4' },
+      { type: 'new', itemKey: 'settings.changelogV090Item5' },
+      { type: 'new', itemKey: 'settings.changelogV090Item6' },
     ],
   },
 ]
@@ -132,7 +131,7 @@ export function AboutSection() {
               {t(dateKey)}
             </Badge>
           </div>
-          <p className="mt-2 text-sm whitespace-pre-line text-foreground">{t(introKey)}</p>
+          <p className="mt-2 text-sm text-foreground">{t(introKey)}</p>
           <ul className="mt-3 space-y-1.5">
             {items.map(({ type, itemKey }) => (
               <li key={itemKey} className="flex items-start gap-2">

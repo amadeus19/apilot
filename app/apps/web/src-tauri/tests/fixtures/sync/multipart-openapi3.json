@@ -1,0 +1,81 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "上传 API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/uploads/file": {
+      "post": {
+        "tags": ["上传"],
+        "summary": "单文件上传",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["attachment"],
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "description": "附件说明"
+                  },
+                  "attachment": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "上传的文件"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "已上传" }
+        }
+      }
+    },
+    "/uploads/files": {
+      "post": {
+        "tags": ["上传"],
+        "summary": "多文件上传",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "photos": {
+                    "type": "array",
+                    "description": "照片集合",
+                    "items": { "type": "string", "format": "binary" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "已上传" }
+        }
+      }
+    },
+    "/uploads/bare": {
+      "post": {
+        "tags": ["上传"],
+        "summary": "无 schema 的 multipart",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {}
+          }
+        },
+        "responses": {
+          "201": { "description": "已上传" }
+        }
+      }
+    }
+  }
+}

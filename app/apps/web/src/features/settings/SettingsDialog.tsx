@@ -4,10 +4,8 @@ import {
   InfoIcon,
   KeyboardIcon,
   NetworkIcon,
-  PaletteIcon,
   SearchIcon,
   TerminalIcon,
-  LanguagesIcon,
 } from 'lucide-react'
 
 import {
@@ -26,8 +24,6 @@ import { useAppStore } from '@/stores/app.store'
 import { useSettingsStore } from '@/stores/settings.store'
 import { SETTINGS_NAVS, type SettingsNav } from './navigation'
 import { GeneralSection } from './sections/GeneralSection'
-import { AppearanceSection } from './sections/AppearanceSection'
-import { LanguageSection } from './sections/LanguageSection'
 import { KeybindingsSection } from './sections/KeybindingsSection'
 import { HttpSection } from './sections/HttpSection'
 import { BackupSection } from './sections/BackupSection'
@@ -43,8 +39,6 @@ import { AboutSection } from './sections/AboutSection'
 const SECTION_ICONS: Record<SettingsNav['icon'], React.ComponentType<{ className?: string }>> = {
   // 通用组与「应用设置」同语义，图标从语义单一常量源取（一个语义一个图标）
   settings: SEMANTIC_ICONS.settings,
-  palette: PaletteIcon,
-  languages: LanguagesIcon,
   keyboard: KeyboardIcon,
   network: NetworkIcon,
   archive: ArchiveIcon,
@@ -56,10 +50,6 @@ function SectionBody({ id }: { id: SettingsNav['id'] }) {
   switch (id) {
     case 'general':
       return <GeneralSection />
-    case 'appearance':
-      return <AppearanceSection />
-    case 'language':
-      return <LanguageSection />
     case 'keybindings':
       return <KeybindingsSection />
     case 'http':
@@ -81,7 +71,7 @@ export function SettingsDialog() {
   // 与 DeveloperSection 的条件渲染同语义
   const devModeOn = useSettingsStore((s) => s.devMode.enabled)
 
-  const [activeId, setActiveId] = React.useState<SettingsNav['id']>('appearance')
+  const [activeId, setActiveId] = React.useState<SettingsNav['id']>('general')
   const [query, setQuery] = React.useState('')
 
   // 每次打开重置搜索并定位（模态是低频全局操作，回到起点符合预期；
@@ -95,8 +85,8 @@ export function SettingsDialog() {
     setPrevOpen(open)
     if (open) {
       setQuery('')
-      // 初始组经合法性校验（非法 / 未指定回落外观组）
-      setActiveId(SETTINGS_NAVS.find((nav) => nav.id === initialNav)?.id ?? 'appearance')
+      // 初始组经合法性校验（含已并入通用组的旧组 id；非法 / 未指定回落通用组）
+      setActiveId(SETTINGS_NAVS.find((nav) => nav.id === initialNav)?.id ?? 'general')
     }
   }
 

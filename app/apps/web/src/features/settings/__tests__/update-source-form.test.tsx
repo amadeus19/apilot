@@ -36,15 +36,16 @@ beforeEach(() => {
 })
 
 describe('UpdateSourceForm（更新源表单：类型切换与默认态）', () => {
-  it('默认 folder 态：分段选中文件夹、当前目录显示「未配置」、cloud 表单不渲染', () => {
+  it('首装默认云服务态：分段选中云服务、仓库地址预填默认地址（baseUrl 未配置）、文件夹表单不渲染', () => {
     render(<UpdateSourceForm />)
 
-    expect(screen.getByRole('button', { name: '文件夹' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: '云服务' })).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByRole('button', { name: '云服务' })).toBeEnabled()
-    expect(screen.getByText('未配置')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '选择目录' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('仓库地址')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '云服务' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '文件夹' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: '文件夹' })).toBeEnabled()
+    expect(screen.getByLabelText('仓库地址')).toHaveValue(DEFAULT_CLOUD_BASE_URL)
+    expect(screen.getByLabelText('镜像前缀')).toHaveValue('')
+    expect(screen.queryByRole('button', { name: '选择目录' })).not.toBeInTheDocument()
+    expect(screen.queryByText('未配置')).not.toBeInTheDocument()
   })
 
   it('切到 cloud：解禁可选，仓库地址预填默认地址、镜像前缀为空（直连）', async () => {
@@ -183,6 +184,8 @@ describe('UpdateSourceForm（folder 表单：选择目录 / 手输校验 / 共�
     vi.mocked(pickDirectory).mockResolvedValue(null)
     const user = userEvent.setup()
     render(<UpdateSourceForm />)
+    // 首装默认云服务类型：folder 表单先切类型再操作
+    await user.click(screen.getByRole('button', { name: '文件夹' }))
     await user.click(screen.getByRole('button', { name: '选择目录' }))
 
     expect(invokeMock).not.toHaveBeenCalled()
@@ -191,6 +194,8 @@ describe('UpdateSourceForm（folder 表单：选择目录 / 手输校验 / 共�
   it('手输路径保存：空输入禁用；非空过校验落库 kind=folder', async () => {
     const user = userEvent.setup()
     render(<UpdateSourceForm />)
+    // 首装默认云服务类型：folder 表单先切类型再操作
+    await user.click(screen.getByRole('button', { name: '文件夹' }))
 
     const save = screen.getByRole('button', { name: '保存' })
     expect(save).toBeDisabled()
@@ -216,6 +221,8 @@ describe('UpdateSourceForm（folder 表单：选择目录 / 手输校验 / 共�
     })
     const user = userEvent.setup()
     render(<UpdateSourceForm />)
+    // 首装默认云服务类型：folder 表单先切类型再操作
+    await user.click(screen.getByRole('button', { name: '文件夹' }))
     await user.type(
       screen.getByLabelText('例如 \\\\server\\public\\apilot-updates'),
       '\\\\gone\\share',

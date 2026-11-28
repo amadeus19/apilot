@@ -213,9 +213,36 @@ export interface StagedUpdateInfo {
   version: string
 }
 
-/** 下载更新包（两段式之一）：复制 + sha256/minisign 双校验落盘，失败抛 IpcError */
+/**
+ * 下载进度事件载荷（Rust DownloadProgress 镜像）：`update://download-progress`
+ * 通道。`downloading` 至多每 100ms 一发、收尾一发 `received == total`；
+ * 文件夹源只发 `verifying`。
+ */
+export type DownloadProgressStage = 'connecting' | 'downloading' | 'verifying'
+
+export interface DownloadProgressEvent {
+  stage: DownloadProgressStage
+  /** 已接收字节（connecting 恒 0；verifying 为收齐后的全量） */
+  received: number
+  /** 总字节（清单声明的平台包大小） */
+  total: number
+}
+
+/** 下载进度事件通道名（前端单一来源；Rust update_source 服务发出） */
+export const UPDATE_DOWNLOAD_PROGRESS_EVENT = 'update://download-progress'
+
+/** 下载更新包（两段式之一）：复制 + sha256/minisign 双校验落盘，失败抛
+ * IpcError。长期任务：经后端 TaskRegistry 登记（重复发起报 TASK_KEY_EXISTS），
+ * 进度经 `update://download-progress` 事件推送，`cancel_update_download`
+ * 可取消（取消以 `CANCELLED` 失败返回、不留暂存包） */
 export function downloadUpdate(): Promise<StagedUpdateInfo> {
   return invoke<StagedUpdateInfo>('download_update')
+}
+
+/** 取消在途更新下载（幂等）：true = 已发出取消信号（下载命令将以
+ * `CANCELLED` 失败返回）；false = 当前没有在途下载 */
+export function cancelUpdateDownload(): Promise<boolean> {
+  return invoke<boolean>('cancel_update_download')
 }
 
 /** 启动静默安装器（两段式之二）：以版本号重构暂存包并校验，暂存为待安装请求并

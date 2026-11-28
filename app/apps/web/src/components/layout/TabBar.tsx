@@ -25,13 +25,21 @@ import { useI18n, type DictKey } from '@/i18n'
 import { makeEndpointNodeId } from '@/lib/tree-identity'
 import { selectActiveTab, useTabsStore, type TabMeta } from '@/stores/tabs.store'
 
+import { computeTabDropPlan } from './tab-drop-index'
+
 /**
  * 标签栏（h-8，主区顶部固定 chrome，不在分栏结构内；VS Code 编辑器 Tab 形态）：
  * 方角 Tab 按内容自适应宽度（min 下限 / max 上限）不压缩，相邻成排、行间仅以
  * 细分隔线相隔；条带底边线由标签栏统一绘制，激活 Tab 以内容底色盖住自己名下
  * 的一段边线并自顶部伸出强调色短条，与下方工作区连成一体（「Tab 包住内容」）。
  * Tab 溢出走横向滚动：滚轮纵向轮转横向，悬停条带时底部淡入溢出指示条
- * （仅提示内容量，滚动靠滚轮与键盘，不承担拖动）。
+ * （仅提示内容量，滚动靠滚轮与键盘，不承担拖动；拖拽重排不做边缘自动
+ * 滚动，只在可见范围内插入）。
+ * 拖拽重排：HTML5 原生协议（接口树 / 表格行同款），整个 Tab 为拖拽源；
+ * 拖动期间在插入位置显示虚影占位（悬停点在目标左半＝插到目标之前、右半＝
+ * 之后），松手按落点调用 store 的 reorder；落点序号换算单点在
+ * tab-drop-index 纯函数。键盘等价通道：焦点在 Tab 上时 Alt+←/→ 左移 /
+ * 右移一位（kv-editor 行移动同款，挂 Tab 元素、不注册全局命令）。
  * 接口 Tab 前缀方法徽章（方法语义色恒定）、工作空间设置 Tab 前缀设置图标、
  * 历史详情 Tab 前缀请求历史图标；草稿 Tab（历史恢复）同接口 Tab 走方法
  * 徽章（方法取自内存草稿 store）；发送中的 Tab 标题旁小 spinner——切 Tab
@@ -55,6 +63,7 @@ export function TabBar() {
   const closeOthers = useTabsStore((s) => s.closeOthers)
   const closeToRight = useTabsStore((s) => s.closeToRight)
   const closeAll = useTabsStore((s) => s.closeAll)
+  const reorder = useTabsStore((s) => s.reorder)
 
   // Tab 方法徽章数据源：与接口树同一条「当前工作空间的树」查询（缓存去重）；
   // 草稿 Tab 不在树里，方法取自内存草稿 store
@@ -157,6 +166,8 @@ export function TabBar() {
   // ←→ / Home / End：切换激活（roving tabindex 焦点跟随激活行）
   const handleListKeyDown = (event: React.KeyboardEvent): void => {
     if (event.nativeEvent.isComposing) return
+    // Alt+方向键归标签级移动通道（Tab 元素上处理），容器不当作切换激活
+    if (event.altKey) return
     const currentIndex = tabs.findIndex((tab) => tab.id === activeTab?.id)
     let nextIndex: number
     if (event.key === 'ArrowRight') nextIndex = currentIndex + 1
@@ -176,6 +187,69 @@ export function TabBar() {
     if (event.deltaY !== 0 && element.scrollWidth > element.clientWidth) {
       element.scrollLeft += event.deltaY
     }
+  }
+
+  // —— 拖拽重排（HTML5 原生协议；协议状态用 state：源标签半透明与虚影占位
+  //    都参与渲染输出，ref 不可进渲染）——
+  // dragTabId＝拖拽源标签 id（null＝无拖拽进行）；dropPlaceholderIndex＝
+  // 虚影占位插入序号（含源在内的原数组坐标：插在第 index 个标签之前，
+  // tabs.length＝末尾之后；null＝当前悬停不可落／原位）
+  const [dragTabId, setDragTabId] = React.useState<string | null>(null)
+  const [dropPlaceholderIndex, setDropPlaceholderIndex] = React.useState<number | null>(null)
+
+  const clearDrag = (): void => {
+    setDragTabId(null)
+    setDropPlaceholderIndex(null)
+  }
+
+  // dragOver 与 drop 各自独立用纯函数换算落点：drop 不依赖 dragOver 留下的
+  // 中间态（两事件目标错位时以 drop 自身判定为准，陈旧虚影不误导落点）
+  const tabDropPlanAt = (targetTabId: string, event: React.DragEvent) => {
+    const sourceIndex = tabs.findIndex((entry) => entry.id === dragTabId)
+    const targetIndex = tabs.findIndex((entry) => entry.id === targetTabId)
+    // 悬停点在目标内的水平比例（0 左缘 1 右缘）；度量缺失回退后半（插到目标之后）
+    const rect = event.currentTarget.getBoundingClientRect()
+    const ratio = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0.5
+    return computeTabDropPlan(sourceIndex, targetIndex, ratio, tabs.length)
+  }
+
+  const handleTabDragStart = (tabId: string, event: React.DragEvent): void => {
+    // setData 是部分浏览器启动拖拽的硬要求；jsdom 事件无 dataTransfer
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move'
+      event.dataTransfer.setData('text/plain', tabId)
+    }
+    setDragTabId(tabId)
+  }
+
+  const handleTabDragOver = (tabId: string, event: React.DragEvent): void => {
+    const plan = tabDropPlanAt(tabId, event)
+    if (!plan) {
+      // 原位（或无效事件链）无落点：清掉先前悬停点留下的虚影占位，
+      // 否则虚影停在上一个落点、松手却不会落到那里
+      setDropPlaceholderIndex(null)
+      return
+    }
+    event.preventDefault()
+    setDropPlaceholderIndex(plan.placeholderIndex)
+  }
+
+  const handleTabDrop = (tabId: string, event: React.DragEvent): void => {
+    event.preventDefault()
+    const plan = tabDropPlanAt(tabId, event)
+    if (plan) {
+      const source = tabs.find((entry) => entry.id === dragTabId)
+      if (source) reorder(source.id, plan.toIndex)
+    }
+    clearDrag()
+  }
+
+  // 键盘移动通道（Alt+←/→ 的落点，焦点在标签上时触发）：按偏移换算目标序号
+  const moveTab = (tabId: string, offset: number): void => {
+    const index = tabs.findIndex((entry) => entry.id === tabId)
+    const to = index + offset
+    if (index < 0 || to < 0 || to >= tabs.length) return
+    reorder(tabId, to)
   }
 
   // 右键菜单：坐标锚点 + 当前行 id 并行持有
@@ -203,30 +277,40 @@ export function TabBar() {
           </span>
         ) : (
           tabs.map((tab, index) => (
-            <TabButton
-              key={tab.id}
-              tab={tab}
-              active={activeTab?.id === tab.id}
-              separated={index > 0}
-              last={index === tabs.length - 1}
-              activeTitle={activeTitle(tab, t)}
-              method={
-                tab.kind === 'endpoint' || tab.kind === 'draft'
-                  ? (methodByTabId.get(tab.id) ?? null)
-                  : null
-              }
-              busy={entries[tab.id]?.phase === 'sending'}
-              onActivate={() => setActive(tab.id)}
-              onPromote={() => promote(tab.id)}
-              onClose={() => closeTab(tab.id)}
-              onContextMenu={(event) => {
-                event.preventDefault()
-                setMenuTabId(tab.id)
-                menu.openAt(event.clientX, event.clientY)
-              }}
-            />
+            <React.Fragment key={tab.id}>
+              {dropPlaceholderIndex === index && <TabDropPlaceholder />}
+              <TabButton
+                tab={tab}
+                active={activeTab?.id === tab.id}
+                separated={index > 0}
+                last={index === tabs.length - 1}
+                activeTitle={activeTitle(tab, t)}
+                method={
+                  tab.kind === 'endpoint' || tab.kind === 'draft'
+                    ? (methodByTabId.get(tab.id) ?? null)
+                    : null
+                }
+                busy={entries[tab.id]?.phase === 'sending'}
+                dragging={dragTabId === tab.id}
+                onActivate={() => setActive(tab.id)}
+                onPromote={() => promote(tab.id)}
+                onClose={() => closeTab(tab.id)}
+                onMove={(offset) => moveTab(tab.id, offset)}
+                onDragStart={(event) => handleTabDragStart(tab.id, event)}
+                onDragOver={(event) => handleTabDragOver(tab.id, event)}
+                onDrop={(event) => handleTabDrop(tab.id, event)}
+                onDragEnd={clearDrag}
+                onContextMenu={(event) => {
+                  event.preventDefault()
+                  setMenuTabId(tab.id)
+                  menu.openAt(event.clientX, event.clientY)
+                }}
+              />
+            </React.Fragment>
           ))
         )}
+        {/* 末尾之后的虚影占位（拖到末位右半：插到最后一个标签之后） */}
+        {dropPlaceholderIndex === tabs.length && <TabDropPlaceholder />}
       </div>
 
       {/* 条带底边线由标签栏统一绘制；激活 Tab（z-10＋内容底色）盖住名下一段，
@@ -314,9 +398,15 @@ function TabButton({
   activeTitle: title,
   method,
   busy,
+  dragging,
   onActivate,
   onPromote,
   onClose,
+  onMove,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
   onContextMenu,
 }: {
   tab: TabMeta
@@ -330,9 +420,17 @@ function TabButton({
   method: string | null
   /** 在途发送（response store 条目 sending 态）：标题旁小 spinner */
   busy: boolean
+  /** 拖拽中的源标签（半透明沉底，与虚影占位对照） */
+  dragging: boolean
   onActivate: () => void
   onPromote: () => void
   onClose: () => void
+  /** Alt+←/→ 的移动落点（offset −1 左移 / 1 右移；越界由宿主裁决） */
+  onMove: (offset: number) => void
+  onDragStart: (event: React.DragEvent) => void
+  onDragOver: (event: React.DragEvent) => void
+  onDrop: (event: React.DragEvent) => void
+  onDragEnd: () => void
   onContextMenu: (event: React.MouseEvent) => void
 }) {
   const { t } = useI18n()
@@ -355,8 +453,20 @@ function TabButton({
         }
       }}
       onContextMenu={onContextMenu}
+      draggable
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
       onKeyDown={(event) => {
         if (event.nativeEvent.isComposing) return
+        // Alt+←/→＝左移 / 右移一位（拖拽的键盘等价通道；挂标签元素上，
+        // 焦点不在标签上不触发；容器级 ←→ 切激活对 Alt 修饰放行）
+        if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+          event.preventDefault()
+          onMove(event.key === 'ArrowLeft' ? -1 : 1)
+          return
+        }
         // Ctrl+Enter 不拦不激活（放行冒泡到全局分发器＝发送命令）；
         // Enter / Space＝激活（tablist 惯例）
         if ((event.key === 'Enter' && !event.ctrlKey) || event.key === ' ') {
@@ -373,6 +483,8 @@ function TabButton({
         // 激活＝内容底色＋z 盖住条带底边线，与下方工作区连成一体；
         // 非激活＝透明底沉入条带
         active ? 'z-10 bg-background text-foreground' : 'text-muted-foreground',
+        // 拖拽中的源标签半透明（kv-editor 行拖拽同款），与插入位虚影对照
+        dragging && 'opacity-40',
       )}
     >
       {tab.kind === 'workspaceSettings' ? (
@@ -444,5 +556,19 @@ function TabButton({
         <XIcon className="size-3" aria-hidden />
       </button>
     </div>
+  )
+}
+
+/**
+ * 插入位置虚影占位（拖动期间的落点指示）：flex 流内的窄竖条——占位把
+ * 后续标签挤开，标明松手后的落位缝隙；纯指示元素（aria-hidden、不吃指针）
+ */
+function TabDropPlaceholder() {
+  return (
+    <div
+      aria-hidden
+      data-testid="tabbar-drop-placeholder"
+      className="pointer-events-none z-10 w-0.5 shrink-0 self-stretch bg-primary/70"
+    />
   )
 }

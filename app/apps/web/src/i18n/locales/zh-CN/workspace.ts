@@ -86,4 +86,18 @@ export const workspace = {
   importImportAction: '导入 {count} 个服务',
   importImporting: '导入中…',
   importBack: '上一步',
+
+  // —— 入口页地址候选（全局清单，用户维护；点选回填、行尾删除、底部新增） ——
+  /** 输入框右缘候选触发钮的无障碍名兼悬浮提示 */
+  importEntryCandidatesOpen: '入口页候选',
+  importEntryCandidatesEmpty: '暂无候选，在下方新增。',
+  /** 新增行的占位符兼 aria 标签（占位符类文案） */
+  importEntryCandidatesAddPlaceholder: '输入地址后回车新增',
+  importEntryCandidatesAdd: '新增候选',
+  /** 行尾删除钮无障碍名与悬浮提示（{url} 位标识目标行） */
+  importEntryCandidatesRemove: '删除候选 {url}',
+  /** 满额提示（至多 32 条，写前拦截） */
+  importEntryCandidatesLimit: '候选至多 32 条，无法继续新增',
+  /** 整键字节超限提示（候选清单落库单键 4096 字节，写前拦截） */
+  importEntryCandidatesStorageFull: '候选清单已达存储上限，删除部分候选后可继续新增',
 } as const

@@ -109,8 +109,8 @@ describe('StatusBar', () => {
       phase: 'done',
       runs: { 'svc-a': { status: 'ok' }, 'svc-b': { status: 'ok' } },
       applyOutcomes: {
-        'svc-a': { added: 1, changed: 0, removed: 0, unchanged: 2 },
-        'svc-b': { added: 0, changed: 0, removed: 0, unchanged: 3 },
+        'svc-a': { added: 1, changed: 0, removed: 0, unchanged: 2, removedKeys: [] },
+        'svc-b': { added: 0, changed: 0, removed: 0, unchanged: 3, removedKeys: [] },
       },
     })
     render(<StatusBar />, { wrapper: createQueryWrapper() })
@@ -121,7 +121,9 @@ describe('StatusBar', () => {
     useSyncWizardStore.setState({
       phase: 'done',
       runs: { 'svc-a': { status: 'ok' }, 'svc-b': { status: 'skipped' } },
-      applyOutcomes: { 'svc-a': { added: 1, changed: 0, removed: 0, unchanged: 0 } },
+      applyOutcomes: {
+        'svc-a': { added: 1, changed: 0, removed: 0, unchanged: 0, removedKeys: [] },
+      },
     })
     render(<StatusBar />, { wrapper: createQueryWrapper() })
     expect(screen.getByTestId('statusbar-sync')).toHaveTextContent('已同步 1 · 失败 1')

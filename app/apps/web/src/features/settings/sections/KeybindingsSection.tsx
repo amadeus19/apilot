@@ -75,7 +75,6 @@ export function KeybindingsSection() {
 
   return (
     <div className="flex flex-col gap-5 p-6" data-testid="keybindings-section">
-      <p className="text-xs text-muted-foreground">{t('keybindings.sectionHint')}</p>
       {groups.map((group) => {
         const items = commands.filter((cmd) => cmd.group === group)
         return (

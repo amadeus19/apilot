@@ -448,7 +448,9 @@ function AddVariableDialog({
 
   return (
     <Dialog open={open} onOpenChange={requestClose}>
-      <DialogContent>
+      {/* 内容容器裁剪兜底：网格轨道收缩防线失效时超宽内容不飘出弹窗
+          （本弹窗内无 Portal 下拉 / Popover，无被误裁对象） */}
+      <DialogContent className="overflow-hidden">
         <DialogHeader>
           <DialogTitle>{t('variables.config.addDialogTitle')}</DialogTitle>
           <DialogDescription>{t('variables.config.addDialogDescription')}</DialogDescription>
@@ -536,7 +538,9 @@ function AddVariableDialog({
             role="tabpanel"
             id="variable-add-panel-bulk"
             aria-labelledby="variable-add-tab-bulk"
-            className="flex flex-col gap-2"
+            // 弹窗是 grid 容器：面板作为网格直接子项须可收缩（min-w-0），
+            // 否则文本域的固有宽度贡献顶开整条网格轨道，头部与按钮随之越界
+            className="flex min-w-0 flex-col gap-2"
           >
             <Textarea
               value={bulkText}
@@ -544,9 +548,10 @@ function AddVariableDialog({
               aria-label={t('variables.transfer.bulkLabel')}
               placeholder={t('variables.transfer.bulkPlaceholder')}
               spellCheck={false}
-              // 基类随内容长高（field-sizing: content），封顶后转内部滚动：
-              // 批量粘贴长文本不撑高对话框
-              className="max-h-48 min-h-32 resize-none overflow-y-auto font-mono text-xs"
+              // 基类固有尺寸随内容增长（field-sizing: content）：max-w-full
+              // 压住固有宽度贡献，超宽行在框内换行不外溢；max-h-48 封顶高度
+              // 转内部滚动——批量粘贴长文本不撑破对话框
+              className="max-h-48 min-h-32 max-w-full resize-none overflow-y-auto font-mono text-xs"
               data-testid="variable-add-bulk-input"
               autoFocus
             />
@@ -757,12 +762,15 @@ function ImportVariablesDialog({
 
   return (
     <Dialog open={open} onOpenChange={requestClose}>
-      <DialogContent>
+      {/* 内容容器裁剪兜底：网格轨道收缩防线失效时超宽内容不飘出弹窗
+          （本弹窗内无 Portal 下拉 / Popover，无被误裁对象） */}
+      <DialogContent className="overflow-hidden">
         <DialogHeader>
           <DialogTitle>{t('variables.transfer.importTitle')}</DialogTitle>
           <DialogDescription>{t('variables.transfer.importDescription')}</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-2">
+        {/* 弹窗网格直接子项须可收缩（同新增弹窗批量面板） */}
+        <div className="flex min-w-0 flex-col gap-2">
           <Textarea
             value={text}
             onChange={(event) => {
@@ -772,9 +780,10 @@ function ImportVariablesDialog({
             aria-label={t('variables.transfer.importPasteLabel')}
             placeholder={t('variables.transfer.importPastePlaceholder')}
             spellCheck={false}
-            // 基类随内容长高（field-sizing: content），封顶后转内部滚动：
-            // 粘贴长导入文本不撑高对话框
-            className="max-h-48 min-h-32 resize-none overflow-y-auto font-mono text-xs"
+            // 基类固有尺寸随内容增长（field-sizing: content）：max-w-full
+            // 压住固有宽度贡献，超宽行在框内换行不外溢；max-h-48 封顶高度
+            // 转内部滚动——粘贴长导入文本不撑破对话框
+            className="max-h-48 min-h-32 max-w-full resize-none overflow-y-auto font-mono text-xs"
             data-testid="variable-import-input"
             autoFocus
           />

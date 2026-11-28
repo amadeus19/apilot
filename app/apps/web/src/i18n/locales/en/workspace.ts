@@ -89,4 +89,20 @@ export const workspace = {
   importImportAction: 'Import {count} services',
   importImporting: 'Importing…',
   importBack: 'Back',
+
+  // —— Entry page URL candidates (global user-maintained list; pick to fill,
+  //    per-row delete, add at the bottom) ——
+  /** Accessible name and tooltip of the edge trigger button */
+  importEntryCandidatesOpen: 'Entry page candidates',
+  importEntryCandidatesEmpty: 'No candidates yet. Add one below.',
+  /** Add-row placeholder doubles as its aria label (placeholder copy) */
+  importEntryCandidatesAddPlaceholder: 'Type a URL and press Enter to add',
+  importEntryCandidatesAdd: 'Add candidate',
+  /** Per-row delete a11y name and tooltip ({url} identifies the target row) */
+  importEntryCandidatesRemove: 'Remove candidate {url}',
+  /** Full-list notice (32 max, intercepted before write) */
+  importEntryCandidatesLimit: 'Up to 32 candidates. Cannot add more.',
+  /** Whole-key byte limit notice (candidate list persists under a 4096-byte settings value cap) */
+  importEntryCandidatesStorageFull:
+    'The candidate list has reached its storage limit; remove some candidates to add more',
 } as const

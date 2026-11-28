@@ -94,13 +94,38 @@ function openSettings() {
 }
 
 describe('SettingsDialog', () => {
-  it('打开后默认落外观组：三态预览卡与 6 色板可见', () => {
+  it('打开后默认落通用组：主题三态预览卡、色板、界面语言与关闭行为齐备', () => {
     openSettings()
-    expect(screen.getByRole('heading', { name: '外观' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '通用' })).toBeInTheDocument()
     expect(screen.getByRole('radiogroup', { name: '主题' })).toBeInTheDocument()
     // 默认偏好跟随系统（boot 回退默认态）
     expect(screen.getByRole('radio', { name: '跟随系统' })).toBeChecked()
     expect(screen.getByRole('radiogroup', { name: '强调色' })).toBeInTheDocument()
+    expect(screen.getByLabelText('界面语言')).toBeInTheDocument()
+    expect(screen.getByLabelText('关闭按钮行为')).toBeInTheDocument()
+  })
+
+  it('初始组旧值回落：appearance / language 已并入通用，定位不落空', () => {
+    render(
+      <ThemeProvider>
+        <SettingsDialog />
+      </ThemeProvider>,
+      { wrapper: createQueryWrapper() },
+    )
+    // 旧组 id 经 setSettingsOpen 传入（与超时卡链接等带组入口同路径）：回落通用组
+    act(() => {
+      useAppStore.getState().setSettingsOpen(true, 'appearance')
+    })
+    expect(screen.getByRole('heading', { name: '通用' })).toBeInTheDocument()
+
+    // 关闭后携带另一旧值重开（重开重置定位）：仍回落通用
+    act(() => {
+      useAppStore.getState().setSettingsOpen(false)
+    })
+    act(() => {
+      useAppStore.getState().setSettingsOpen(true, 'language')
+    })
+    expect(screen.getByRole('heading', { name: '通用' })).toBeInTheDocument()
   })
 
   it('主题三态卡联动 settings store 并显示跟随系统解析行', async () => {
@@ -125,19 +150,18 @@ describe('SettingsDialog', () => {
     expect(useSettingsStore.getState().theme.accent).toBe('teal')
   })
 
-  it('语言组：三态下拉切换即时生效（字典键单点）', async () => {
+  it('界面语言：通用组内三态下拉切换即时生效（字典键单点）', async () => {
     const user = userEvent.setup()
     openSettings()
 
-    // 切到语言组
-    await user.click(screen.getByRole('button', { name: /语言/ }))
-    expect(screen.getByLabelText('界面语言')).toBeInTheDocument()
+    // 通用组为默认落组，界面语言下拉直接在场
+    expect(screen.getByRole('heading', { name: '通用' })).toBeInTheDocument()
 
     await user.click(screen.getByLabelText('界面语言'))
     await user.click(screen.getByRole('option', { name: 'English' }))
     expect(useSettingsStore.getState().locale.preference).toBe('en')
-    // 即时生效：语言组标题切英文（当前组仍为语言组）
-    expect(screen.getByRole('heading', { name: 'Language' })).toBeInTheDocument()
+    // 即时生效：通用组标题切英文（当前组仍为通用组）
+    expect(screen.getByRole('heading', { name: 'General' })).toBeInTheDocument()
   })
 
   it('开发者组：devMode 开关与 logLevel 分段联动 store（门控开启后可用）', async () => {
@@ -225,9 +249,9 @@ describe('SettingsDialog', () => {
     const search = screen.getByRole('searchbox', { name: '搜索设置…' })
     await user.type(search, '诊断')
     expect(screen.getByRole('button', { name: /开发者/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /外观/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /通用/ })).not.toBeInTheDocument()
 
-    // 当前组（appearance）被滤掉 → activeId 自动回落到首个可见组（开发者）
+    // 当前组（general）被滤掉 → activeId 自动回落到首个可见组（开发者）
     expect(screen.getByRole('heading', { name: '开发者' })).toBeInTheDocument()
 
     // 无命中 → 导航空态（搜索无命中提示）
@@ -356,26 +380,56 @@ describe('SettingsDialog', () => {
     expect(await screen.findByText('更新源已保存')).toBeInTheDocument()
   })
 
-  it('设置导航收敛为 8 组：编辑器 / 同步 / 快照搜索均无命中', async () => {
+  it('设置导航收敛为 6 组：编辑器 / 快照搜索均无命中，同步命中通用组', async () => {
     const user = userEvent.setup()
     openSettings()
     const search = screen.getByRole('searchbox', { name: '搜索设置…' })
 
-    // 三个已删组关键词全部零命中（导航空态，无任何导航按钮在场）
-    for (const term of ['编辑器', '同步', '快照']) {
+    // 已删组关键词零命中（导航空态，无任何导航按钮在场）
+    for (const term of ['编辑器', '快照']) {
       await user.clear(search)
       await user.type(search, term)
       expect(
-        screen.queryByRole('button', { name: /通用|备份|外观|语言|快捷键|HTTP|开发者|关于/ }),
+        screen.queryByRole('button', { name: /通用|备份|快捷键|HTTP|开发者|关于/ }),
       ).not.toBeInTheDocument()
     }
 
-    // 清空搜索后 8 组齐现（通用组在导航第一位）
+    // 「同步」命中通用组：并行拉取偏好迁入通用组后，导航名（含描述）是其可发现路径
+    await user.clear(search)
+    await user.type(search, '同步')
+    expect(screen.getByRole('button', { name: /通用/ })).toBeInTheDocument()
+
+    // 清空搜索后 6 组齐现（通用组在导航第一位）
     await user.clear(search)
     expect(screen.getAllByRole('button', { name: /通用/ })[0]).toBeInTheDocument()
-    for (const name of [/外观/, /语言/, /快捷键/, /HTTP/, /备份/, /开发者/, /关于/]) {
+    for (const name of [/快捷键/, /HTTP/, /备份/, /开发者/, /关于/]) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
+  })
+
+  it('搜索命中并入通用组的条目：主题 / 强调色 / 语言 / 关闭 / 托盘均落在通用组', async () => {
+    const user = userEvent.setup()
+    openSettings()
+    const search = screen.getByRole('searchbox', { name: '搜索设置…' })
+
+    // 并入条目的标签与别名搜索域归属通用组：命中时仅通用组在场
+    for (const term of ['主题', '强调色', '语言', '关闭', '托盘']) {
+      await user.clear(search)
+      await user.type(search, term)
+      expect(screen.getByRole('button', { name: /通用/ })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /快捷键|HTTP|备份|开发者|关于/ })).toBeNull()
+    }
+  })
+
+  it('搜索「并行拉取」命中通用组：同步小节条目标签并入通用组过滤域', async () => {
+    const user = userEvent.setup()
+    openSettings()
+    const search = screen.getByRole('searchbox', { name: '搜索设置…' })
+
+    // 迁入通用组「同步」小节的并行拉取两行：标签在通用组搜索域内可发现
+    await user.type(search, '并行拉取')
+    expect(screen.getByRole('button', { name: /通用/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /快捷键|HTTP|备份|开发者|关于/ })).toBeNull()
   })
 
   it('通用组：关闭按钮行为三选一联动 settings store 并写穿落库', async () => {
@@ -401,7 +455,7 @@ describe('SettingsDialog', () => {
   it('备份组转实：导出 / 恢复两动作渲染', async () => {
     const user = userEvent.setup()
     openSettings()
-    // 当前组为外观：/备份/ 唯一命中导航项
+    // 当前组为通用：/备份/ 唯一命中导航项
     await user.click(screen.getByRole('button', { name: /备份/ }))
 
     expect(screen.getByRole('button', { name: '导出备份' })).toBeInTheDocument()
@@ -565,7 +619,7 @@ describe('SettingsDialog', () => {
     act(() => {
       useSettingsStore.setState({ locale: { preference: 'en' } })
     })
-    expect(screen.getByRole('heading', { name: 'Appearance' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'General' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Light' })).toBeInTheDocument()
   })
 })

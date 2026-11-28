@@ -11,9 +11,12 @@
 //!    清空；Delete 库内存量键不在新文档 → 定义行直接删除（用户数据 /
 //!    置顶 / 历史不动）；
 //! 3. 参数与请求体静默对齐：params 行对齐文档参数集（补缺删多、已填值
-//!    不动），body 对齐文档 JSON 骨架（补缺键、删骨架外键，已有值永不被
-//!    覆盖）——对齐不进 diff 三组、不打徽标（变更判定只归快照比对）；
-//!    **这是同步对用户数据表的唯一写入路径**；
+//!    不动），body 按定义侧请求体分流对齐——JSON 家族对齐文档 JSON 骨架
+//!    （补缺键、删骨架外键），form-data 接口（multipart 媒型声明或
+//!    Swagger 2.0 formData 参数）铺 form-data 信封与 key 行（补缺删多，
+//!    已有值永不被覆盖；Swagger 2.0 formData 参数从 params 列归位 body
+//!    行，params 已填值随行迁移不丢）——对齐不进 diff 三组、不打徽标
+//!    （变更判定只归快照比对）；**这是同步对用户数据表的唯一写入路径**；
 //! 4. 快照转正（仅全量应用＝无勾选集，或勾选集覆盖全部变更动作）：待
 //!    应用拉取滚动写入新代并清除暂存——与本事务同提交；部分应用不转正
 //!    （未勾选行的变更保持待应用，下次同步仍在清单）。
@@ -36,14 +39,14 @@ use crate::domain::sync::plan::{SyncAction, SyncActionKind};
 use crate::domain::user_data::UserDataInput;
 use crate::domain::user_data_codec::{
     BodyEnvelopeKind, empty_object_as_empty_rows, parse_body_envelope, parse_kv_rows,
-    scaffold_kv_row, serialize_kv_rows, write_json_envelope,
+    scaffold_kv_row, serialize_kv_rows, write_form_data_envelope, write_json_envelope,
 };
 use crate::error::AppError;
 use crate::infrastructure::{category_repo, snapshot_repo, user_data_repo};
 use crate::services::sync_diff::compute_plan;
 
 /// 应用结果（向导完成段消费）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplyOutcome {
     /// 新增入树（badge=new）
@@ -54,6 +57,9 @@ pub struct ApplyOutcome {
     pub removed: usize,
     /// 键匹配但定义面零变化（徽标清空）
     pub unchanged: usize,
+    /// 本次应用中被删除接口的稳定键清单（前端据此联动关闭对应标签页；
+    /// 只含实际删除的键——部分应用未勾选的消失键不删除、不入清单）
+    pub removed_keys: Vec<String>,
 }
 
 /// 对指定服务执行应用事务。前置＝已有快照（拉取先行）；计划在库内重算
@@ -96,6 +102,7 @@ pub async fn apply(
         changed: 0,
         removed: 0,
         unchanged: 0,
+        removed_keys: Vec::new(),
     };
 
     // 1) 徽标重打：本服务同步接口旧徽标先清（badge 仅同步接口消费）。
@@ -132,7 +139,8 @@ pub async fn apply(
     for action in &plan.actions {
         match action.kind {
             // 消失键删除：只删定义行（用户数据 / 置顶 / 历史原地保留，
-            // 同键回归凭稳定键 INSERT 重接）
+            // 同键回归凭稳定键 INSERT 重接）；稳定键随删随收进清单，
+            // 前端按清单联动关闭对应标签页
             SyncActionKind::Delete => {
                 sqlx::query("DELETE FROM endpoints WHERE service_id = ? AND key = ?")
                     .bind(service_id)
@@ -140,6 +148,7 @@ pub async fn apply(
                     .execute(&mut *tx)
                     .await?;
                 outcome.removed += 1;
+                outcome.removed_keys.push(action.key.clone());
             }
             // 新键插入（badge 随入树打 new）
             SyncActionKind::Insert => {
@@ -188,18 +197,41 @@ pub async fn apply(
     // 3) 参数与请求体对齐（静默、不算变更）：对计划内每个带当前代操作的
     //    接口（覆盖 Insert / Update / Unchanged 全集），文档
     //    参数按位置分流——header 参数对齐 headers 列，其余（query / path /
-    //    formData）对齐用户数据 params 行（补缺＝空值行、删多、已填值/启停/
-    //    标注不动）；body 与文档 JSON 骨架对齐（补缺键、删骨架外键、已有值
-    //    永不被覆盖——装配层护栏）。对齐不进 diff 三组、不打徽标——变更
-    //    判定只归快照比对；这是同步对用户数据表的唯一写入路径。
+    //    cookie）对齐用户数据 params 行（补缺＝空值行、删多、已填值/启停/
+    //    标注不动）；body 按定义侧请求体分流——form-data 接口（multipart
+    //    媒型声明或 Swagger 2.0 formData 参数）铺 form-data 信封与 key 行
+    //    （formData 参数退出 params 列归位 body 行，params 已填值随行迁移），
+    //    JSON 家族与文档 JSON 骨架对齐（补缺键、删骨架外键、已有值永不被
+    //    覆盖——装配层护栏）。对齐不进 diff 三组、不打徽标——变更判定只归
+    //    快照比对；这是同步对用户数据表的唯一写入路径。
     for action in &plan.actions {
         let Some(op) = &action.op else {
             continue;
         };
         let existing_row = user_data_repo::get(&mut *tx, service_id, &op.key).await?;
-        let (row_params, header_params): (Vec<&UnifiedParameter>, Vec<&UnifiedParameter>) = op
+        // form 归位的激活门槛：定义声明 form-data 请求体，且用户 body 可写
+        // form（无 body 列或已是 form-data 信封）。body 是用户其他内容
+        // （none / 文本系 / urlencoded 信封、legacy 纯文本、非法信封）＝用户
+        // 有意选择，formData 参数维持铺 params 的现状——归位不得以丢值为
+        // 代价（params 迁移只在 body 可承接时发生）
+        let form_active = is_form_data_operation(op)
+            && existing_row
+                .as_ref()
+                .and_then(|d| d.body.as_deref())
+                .map_or(true, |text| {
+                    parse_body_envelope(text)
+                        .is_some_and(|envelope| envelope.kind == BodyEnvelopeKind::FormData)
+                });
+        // 三路分流：form 激活时 formData 参数退出 params 对齐集（归位 body
+        // 行，行定义由 align_form_body_value 从 op 取），其余按 header /
+        // 行参数拆分——headers 列对齐、params 列对齐
+        let rest: Vec<&UnifiedParameter> = op
             .parameters
             .iter()
+            .filter(|p| !(form_active && p.location == UnifiedParamLocation::FormData))
+            .collect();
+        let (row_params, header_params): (Vec<&UnifiedParameter>, Vec<&UnifiedParameter>) = rest
+            .into_iter()
             .partition(|p| p.location != UnifiedParamLocation::Header);
         let params_aligned = align_kv_rows(
             existing_row
@@ -215,8 +247,18 @@ pub async fn apply(
                 .unwrap_or("[]"),
             &header_params,
         );
-        let body_aligned =
-            align_body_value(existing_row.as_ref().and_then(|d| d.body.as_deref()), op);
+        let body_aligned = if form_active {
+            align_form_body_value(
+                existing_row.as_ref().and_then(|d| d.body.as_deref()),
+                existing_row
+                    .as_ref()
+                    .map(|d| d.params.as_str())
+                    .unwrap_or("[]"),
+                op,
+            )
+        } else {
+            align_body_value(existing_row.as_ref().and_then(|d| d.body.as_deref()), op)
+        };
         let (params_final, headers_final, body_final) = match &existing_row {
             Some(ud) => (
                 params_aligned.unwrap_or_else(|| ud.params.clone()),
@@ -356,6 +398,77 @@ fn is_json_family_media_type(content_type: &str) -> bool {
     lowered == "application/json" || lowered.ends_with("+json") || lowered == "text/json"
 }
 
+/// multipart 家族媒体类型判定（对齐面的 form 适用范围）：`multipart/` 前缀。
+fn is_multipart_media_type(content_type: &str) -> bool {
+    content_type.to_ascii_lowercase().starts_with("multipart/")
+}
+
+/// 文档 form 行定义（铺行与对齐的文档侧输入，按文档声明序）。
+struct FormRowDef {
+    name: String,
+    param_type: String,
+    description: Option<String>,
+}
+
+/// form-data 行定义收集：multipart 请求体按 schema 属性展开（`format:
+/// binary` 与数组 of binary 归 file，其余取 schema 类型），formData 位置
+/// 参数（Swagger 2.0 form 接口）按参数定义展开（`type: file` 即 file）。
+/// 两来源规范上互斥（OpenAPI 3.0 无 formData 参数、Swagger 2.0 body 与
+/// formData 不共存），按序合并以防御非常规文档。
+fn form_row_defs(op: &UnifiedOperation) -> Vec<FormRowDef> {
+    let mut defs = Vec::new();
+    if let Some(body) = &op.request_body
+        && is_multipart_media_type(&body.content_type)
+    {
+        for (name, schema) in &body.schema.properties {
+            let file_shaped = schema
+                .format
+                .as_deref()
+                .is_some_and(|f| f.eq_ignore_ascii_case("binary"))
+                || schema
+                    .items
+                    .as_deref()
+                    .and_then(|items| items.format.as_deref())
+                    .is_some_and(|f| f.eq_ignore_ascii_case("binary"));
+            let param_type = if file_shaped {
+                "file".to_owned()
+            } else {
+                schema.schema_type.clone()
+            };
+            defs.push(FormRowDef {
+                name: name.clone(),
+                param_type,
+                description: schema.description.clone(),
+            });
+        }
+    }
+    for param in op
+        .parameters
+        .iter()
+        .filter(|p| p.location == UnifiedParamLocation::FormData)
+    {
+        defs.push(FormRowDef {
+            name: param.name.clone(),
+            param_type: param.param_type.clone(),
+            description: param.description.clone(),
+        });
+    }
+    defs
+}
+
+/// 定义声明 form-data 请求体的接口判定（对齐面的适用范围）：multipart
+/// 媒型请求体（OpenAPI 3.0 requestBody）或 formData 位置参数（Swagger
+/// 2.0——formData 参数即 form 系请求体的文档声明）。
+fn is_form_data_operation(op: &UnifiedOperation) -> bool {
+    op.request_body
+        .as_ref()
+        .is_some_and(|b| is_multipart_media_type(&b.content_type))
+        || op
+            .parameters
+            .iter()
+            .any(|p| p.location == UnifiedParamLocation::FormData)
+}
+
 /// 用户 body 与文档请求体骨架对齐（补缺键、删骨架外键、已有值永不被覆盖
 /// ——装配层护栏）。外层 `None`＝不写回：文档无 JSON 请求体、用户体不可
 /// 合并（原文保真）或对齐后无变化；`Some(None)`＝骨架无内容可铺（保持空）。
@@ -421,6 +534,144 @@ fn align_body_value(user_body: Option<&str>, op: &UnifiedOperation) -> Option<Op
             )))
         }
     }
+}
+
+/// 用户 body 与文档 form 行定义对齐（form-data 信封；补缺删多、同名多行
+/// 保留、已填值/启停/标注不动——多文件 / 数组字段靠同名多行录入，与
+/// params 对齐 [`align_kv_rows`] 同口径）。`user_params`＝归位迁移源：
+/// Swagger 2.0 formData 参数此前被铺进 params 列，formData 位置参数名的
+/// 行（Value 原样，含已填值）迁入 body 行集——纯 formData 名字的同名行
+/// 全部迁入、body 行集已有该名字时接在其后（不去重不丢弃，其 params
+/// 行在 params 对齐后已清出，只迁移一次）；与非表单参数（query / path
+/// / cookie）同名的名字只在 body 缺行时迁入首条匹配行（该名字的
+/// params 行对齐后仍保留，追加会随同步累积）。form 信封
+/// rows 缺失 / null＝空行集照常补缺迁移，rows 为其他非数组形态＝非法
+/// 整列不触碰。返回语义与 [`align_body_value`] 一致：外层 `None`＝不
+/// 写回——用户 body 是 none / 文本系 / urlencoded 信封、legacy 纯文本
+/// 或非法形态（用户有意选择，整列不触碰；归位激活门槛在调用方先行
+/// 排除此面），或 form 信封行集对齐后无变化。
+fn align_form_body_value(
+    user_body: Option<&str>,
+    user_params: &str,
+    op: &UnifiedOperation,
+) -> Option<Option<String>> {
+    let defined = form_row_defs(op);
+    let defined_names: std::collections::HashSet<&str> =
+        defined.iter().map(|d| d.name.as_str()).collect();
+    // 迁移源只认 formData 位置参数（Swagger 2 formData 行曾铺在 params
+    // 列）；OpenAPI 3 请求体字段从未进过 params，不取。同一接口 query
+    // 与 formData 参数同名时 params 行不带位置信息、无法逐行区分，且
+    // 该名字的 params 行在 params 对齐后仍保留，只在 body 缺行时迁入
+    // 首条匹配行（无条件追加会让每次同步多出一行）；Value 原样迁移
+    // （已填值 / 启停 / 标注不丢），params 列原文保真形态（非行数组）
+    // 无迁移源，行集照常铺底
+    let form_param_names: std::collections::HashSet<&str> = op
+        .parameters
+        .iter()
+        .filter(|p| p.location == UnifiedParamLocation::FormData)
+        .map(|p| p.name.as_str())
+        .collect();
+    let migrated: Vec<serde_json::Value> = parse_kv_rows(user_params)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|row| {
+            row.get("name")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|name| form_param_names.contains(name))
+        })
+        .collect();
+    // 用户 body 侧行集：form-data 信封取 rows（Value 层保留行全部字段）；
+    // 其余信封 kind 与 legacy 纯文本不触碰（None 兜底）；rows 缺失 / null
+    // ＝空行集，行 name 非字符串视作文档外行参与删多
+    let mut kept: Vec<serde_json::Value> = Vec::new();
+    let mut present: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut removed = 0usize;
+    match user_body {
+        None => {}
+        Some(text) => {
+            let parsed: serde_json::Value = serde_json::from_str(text).ok()?;
+            let obj = parsed.as_object()?;
+            if obj.get("kind").and_then(serde_json::Value::as_str) != Some("form-data") {
+                return None;
+            }
+            match obj.get("rows") {
+                None | Some(serde_json::Value::Null) => {}
+                Some(serde_json::Value::Array(rows)) => {
+                    for row in rows {
+                        match row.get("name").and_then(serde_json::Value::as_str) {
+                            Some(name) if defined_names.contains(name) => {
+                                present.insert(name.to_owned());
+                                kept.push(row.clone());
+                            }
+                            // 文档外行 / 无名行删除；同名多行保留（多文件 /
+                            // 数组字段靠同名多行录入，与 params 对齐
+                            // align_kv_rows 同口径）
+                            _ => removed += 1,
+                        }
+                    }
+                }
+                // rows 非数组非 null＝非法形态：整列不触碰
+                Some(_) => return None,
+            }
+        }
+    }
+    // 补缺：文档定义内缺行先取 params 迁移行（原样），无迁移源铺空值行
+    // （type / description 取文档定义，值恒空——file 行不带值，文件由用户
+    // 选定）。纯 formData 名字的同名行全部迁入（body 已有该名字时接在其
+    // 后，不去重不丢弃——其 params 行在 params 对齐后已清出，只迁移一
+    // 次）；与非表单参数（query / path / cookie）同名的名字只在缺行时
+    // 迁入首条匹配行（该名字的 params 行对齐后仍保留，无条件追加会随
+    // 同步累积）
+    let mut processed: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut added = 0usize;
+    for def in &defined {
+        // 重名 def（schema 属性与 formData 参数同名的非常规文档）只处理
+        // 首次出现
+        if !processed.insert(def.name.as_str()) {
+            continue;
+        }
+        let mut migrated_rows: Vec<&serde_json::Value> = migrated
+            .iter()
+            .filter(|row| {
+                row.get("name").and_then(serde_json::Value::as_str) == Some(def.name.as_str())
+            })
+            .collect();
+        let shared_with_row_param = op.parameters.iter().any(|p| {
+            p.name == def.name
+                && p.location != UnifiedParamLocation::FormData
+                && p.location != UnifiedParamLocation::Header
+        });
+        if shared_with_row_param && present.contains(&def.name) {
+            continue;
+        }
+        if shared_with_row_param {
+            migrated_rows.truncate(1);
+        }
+        if migrated_rows.is_empty() {
+            if present.contains(&def.name) {
+                continue;
+            }
+            kept.push(scaffold_kv_row(
+                &def.name,
+                &def.param_type,
+                def.description.as_deref(),
+            ));
+            added += 1;
+        } else {
+            for row in migrated_rows.iter() {
+                kept.push((*row).clone());
+            }
+            added += migrated_rows.len();
+        }
+        present.insert(def.name.clone());
+    }
+    // 无 body 列＝首次铺底：即使定义零字段也铺空信封（multipart 接口的
+    // 信封存在本身即 CLI form 信封前提与前端 form 编辑面）；form 信封行集
+    // 对齐无变化则不写回（幂等）
+    if user_body.is_some() && added == 0 && removed == 0 {
+        return None;
+    }
+    Some(Some(write_form_data_envelope(kept)))
 }
 
 /// 扩容 definition：身份字段 + 定义侧元数据 doc。
@@ -699,6 +950,11 @@ mod tests {
         fetch_seed(&pool, &swagger(&[("/users", "查")])).await;
         let outcome = apply(&pool, "s1", None).await.unwrap();
         assert_eq!(outcome.removed, 1);
+        assert_eq!(
+            outcome.removed_keys,
+            vec!["GET /gone".to_string()],
+            "被删键清单内容＝实际删除的稳定键"
+        );
         assert!(
             badges(&pool).await.iter().all(|(k, _)| k != "GET /gone"),
             "定义行物理删除"
@@ -741,6 +997,10 @@ mod tests {
         let outcome = apply(&pool, "s1", None).await.unwrap();
         assert_eq!(outcome.added, 1);
         assert_eq!(outcome.removed, 0);
+        assert!(
+            outcome.removed_keys.is_empty(),
+            "回归重导入走 Insert，无删除则清单为空"
+        );
         let rows = badges(&pool).await;
         let gone = rows.iter().find(|(k, _)| k == "GET /gone").unwrap();
         assert_eq!(gone.1.as_deref(), Some("new"));
@@ -785,6 +1045,7 @@ mod tests {
         fetch_seed(&pool, &swagger(&[("/users", "查")])).await;
         let outcome = apply(&pool, "s1", None).await.unwrap();
         assert_eq!(outcome.removed, 0, "手工接口不进删除");
+        assert!(outcome.removed_keys.is_empty(), "无删除时清单为空");
         let manual = endpoint_repo::get(&pool, "s1", "uuid-manual-1")
             .await
             .unwrap()
@@ -811,7 +1072,14 @@ mod tests {
 
         // 第二轮：orders / gone 消失 → 定义行删除
         fetch_seed(&pool, &swagger(&[("/users", "查")])).await;
-        apply(&pool, "s1", None).await.unwrap();
+        let removed_outcome = apply(&pool, "s1", None).await.unwrap();
+        // 多键删除的清单逐键对齐（顺序随计划动作序，比较按排序集）
+        let mut removed_keys = removed_outcome.removed_keys;
+        removed_keys.sort();
+        assert_eq!(
+            removed_keys,
+            vec!["GET /gone".to_string(), "GET /orders".to_string()]
+        );
 
         // 第三轮：users 定义变化（加 query 参数）、orders 回归（Insert
         // 重现）、new 新增
@@ -890,6 +1158,10 @@ mod tests {
         let outcome = apply(&pool, "s1", Some(&selected)).await.unwrap();
         assert_eq!(outcome.added, 1);
         assert_eq!(outcome.removed, 0, "未勾选的消失键不删除");
+        assert!(
+            outcome.removed_keys.is_empty(),
+            "未勾选的消失键不入被删键清单"
+        );
         assert_eq!(
             outcome.unchanged, 2,
             "无变化计数取勾选过滤前的全量计划（完成段四格卡口径）"
@@ -907,6 +1179,11 @@ mod tests {
         let outcome = apply(&pool, "s1", Some(&selected)).await.unwrap();
         assert_eq!(outcome.removed, 1);
         assert_eq!(outcome.added, 0);
+        assert_eq!(
+            outcome.removed_keys,
+            vec!["GET /gone".to_string()],
+            "部分应用清单只含实际删除的勾选键"
+        );
         let rows = badges(&pool).await;
         assert!(rows.iter().all(|(k, _)| k != "GET /gone"));
     }
@@ -1135,6 +1412,17 @@ mod tests {
         let envelope: serde_json::Value = serde_json::from_str(body).unwrap();
         assert_eq!(envelope["kind"], "json", "body 应为 json 信封: {body}");
         serde_json::from_str(envelope["text"].as_str().unwrap()).unwrap()
+    }
+
+    /// 断言 body 列为 kind=form-data 信封并取行数组（form 铺行 / 归位断言
+    /// 的公共步；rows 键缺失＝空行集，与前端 serializeBodyDraft 契约一致）。
+    fn envelope_form_rows(body: &str) -> Vec<serde_json::Value> {
+        let envelope: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(
+            envelope["kind"], "form-data",
+            "body 应为 form-data 信封（CLI form 信封前提）: {body}"
+        );
+        envelope["rows"].as_array().cloned().unwrap_or_default()
     }
 
     /// 带 requestBody 的 OpenAPI 3.0 文档（content 对象按媒型→schema 声明，
@@ -1378,8 +1666,9 @@ mod tests {
         assert_eq!(updated_at, "2026-01-01T00:00:00Z", "零变化零写回");
     }
 
-    /// 原文保真边界：非 JSON params / body 不改写；文档无骨架不触碰 body；
-    /// 手工接口零触碰。
+    /// 原文保真边界（对齐面之外零触碰）：非 multipart 接口（GET 无请求体
+    /// 定义）的 legacy 纯文本 body 与非行数组 params 不改写；手工接口零
+    /// 触碰。
     #[tokio::test]
     async fn align_skips_unparseable_and_non_json() {
         let pool = memory_pool().await;
@@ -1526,7 +1815,9 @@ mod tests {
         assert_eq!(ud.body.as_deref(), Some(envelope.as_str()), "等价不写回");
     }
 
-    /// 信封 kind=none / form 系（rows 载体）＝用户有意选择：body 整列不触碰。
+    /// 非 multipart（JSON 定义）接口的信封 kind=none / form 系（rows 载体）
+    /// ＝用户有意选择：body 整列不触碰——form 行对齐只作用于定义声明
+    /// multipart 的接口，非 multipart 接口的对齐行为不变。
     #[tokio::test]
     async fn envelope_none_and_form_kinds_are_untouched() {
         let pool = memory_pool().await;
@@ -1706,5 +1997,405 @@ mod tests {
                 "{key}：example 不整体采用，回落 align 骨架"
             );
         }
+    }
+
+    // —— form-data 接口铺行与归位（multipart 定义 + Swagger 2.0 formData）——
+
+    /// multipart 回归锚夹具（OpenAPI 3.0）：属性 `format: binary`、数组 of
+    /// binary、无 schema 三形态。
+    const MULTIPART_OPENAPI3_FIXTURE: &str =
+        include_str!("../../tests/fixtures/sync/multipart-openapi3.json");
+    /// multipart 回归锚夹具（Swagger 2.0）：`in: formData, type: file` 参数。
+    const MULTIPART_SWAGGER2_FIXTURE: &str =
+        include_str!("../../tests/fixtures/sync/multipart-swagger2.json");
+
+    /// OpenAPI 3.0 multipart 首次同步三形态铺行：`format: binary` 属性归
+    /// file 行（类型 / 说明取自文档、值恒空）、数组 of binary 同归 file、
+    /// 无 schema 铺空 form-data 信封——信封前提即 CLI `--form-file` 的
+    /// 「接口已保存 form 信封」校验面。
+    #[tokio::test]
+    async fn multipart_openapi3_seeds_form_envelope_for_all_shapes() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        fetch_seed(&pool, MULTIPART_OPENAPI3_FIXTURE).await;
+        let outcome = apply(&pool, "s1", None).await.unwrap();
+        assert_eq!(outcome.added, 3);
+
+        // 形态一：属性 format: binary → file 行
+        let ud = user_row(&pool, "POST /uploads/file")
+            .await
+            .expect("multipart 接口铺行建行");
+        let rows = envelope_form_rows(ud.body.as_deref().expect("form-data 信封铺底"));
+        assert_eq!(rows.len(), 2);
+        let note = rows.iter().find(|r| r["name"] == "note").unwrap();
+        assert_eq!(note["type"], "string");
+        assert_eq!(note["description"], "附件说明");
+        assert_eq!(note["value"], "", "铺行值恒空");
+        assert_eq!(note["enabled"], true);
+        let file = rows.iter().find(|r| r["name"] == "attachment").unwrap();
+        assert_eq!(file["type"], "file", "format: binary 属性归 file 行");
+        assert_eq!(file["description"], "上传的文件", "说明取自文档");
+        assert_eq!(file["value"], "", "file 行不带值（文件由用户选定）");
+        let params: serde_json::Value = serde_json::from_str(&ud.params).unwrap();
+        assert_eq!(params, serde_json::json!([]), "body 属性不铺 params 列");
+
+        // 形态二：数组 of binary → file 行
+        let ud = user_row(&pool, "POST /uploads/files").await.unwrap();
+        let rows = envelope_form_rows(ud.body.as_deref().expect("信封铺底"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["name"], "photos");
+        assert_eq!(rows[0]["type"], "file", "数组 of binary 归 file 行");
+        assert_eq!(rows[0]["value"], "");
+
+        // 形态三：无 schema 的 multipart → 空 form-data 信封
+        let ud = user_row(&pool, "POST /uploads/bare").await.unwrap();
+        let envelope: serde_json::Value = serde_json::from_str(&ud.body.unwrap()).unwrap();
+        assert_eq!(envelope["kind"], "form-data");
+        assert!(
+            envelope.get("rows").is_none(),
+            "无 schema 铺空信封（rows 键不携带）"
+        );
+    }
+
+    /// Swagger 2.0 formData 参数归位：不再铺 params 列，归位为 body
+    /// form-data 行（file 行 type=file）；用户此前在 params 列已填的值随
+    /// 归位迁移到对应 body 行，不得丢失。
+    #[tokio::test]
+    async fn multipart_swagger2_formdata_relocates_and_migrates_params_values() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+
+        // 首次同步：formData 参数归位 body 行，params 列无 formData 参数名
+        fetch_seed(&pool, MULTIPART_SWAGGER2_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+        let ud = user_row(&pool, "POST /uploads").await.expect("铺行建行");
+        let rows = envelope_form_rows(ud.body.as_deref().expect("归位铺 form 信封"));
+        assert_eq!(rows.len(), 2);
+        let file = rows.iter().find(|r| r["name"] == "file").unwrap();
+        assert_eq!(file["type"], "file", "type: file 参数归 file 行");
+        assert_eq!(file["description"], "上传的文件");
+        assert_eq!(file["value"], "", "file 行不带值");
+        let note = rows.iter().find(|r| r["name"] == "note").unwrap();
+        assert_eq!(note["type"], "string");
+        let params: serde_json::Value = serde_json::from_str(&ud.params).unwrap();
+        assert_eq!(params, serde_json::json!([]), "formData 参数不铺 params 列");
+
+        // 存量口径（归位前的用户数据形态）：formData 参数曾铺在 params 列且
+        // 用户已填值——重新同步时值迁移到对应 body 行，params 列清出该行
+        seed_user_row(
+            &pool,
+            "POST /uploads",
+            None,
+            r#"[{"name":"note","value":"发票","type":"string"},{"name":"file","value":"D:/pic/a.png","type":"file"}]"#,
+        )
+        .await;
+        fetch_seed(&pool, MULTIPART_SWAGGER2_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        let rows = envelope_form_rows(ud.body.as_deref().expect("归位写回"));
+        let file = rows.iter().find(|r| r["name"] == "file").unwrap();
+        assert_eq!(
+            file["value"], "D:/pic/a.png",
+            "params 已填值迁移到 body 行（用户数据铁律）"
+        );
+        assert_eq!(file["type"], "file");
+        let note = rows.iter().find(|r| r["name"] == "note").unwrap();
+        assert_eq!(note["value"], "发票", "非 file 行的已填值同样迁移");
+        let params: serde_json::Value = serde_json::from_str(&ud.params).unwrap();
+        assert_eq!(params, serde_json::json!([]), "params 列清出已迁移行");
+    }
+
+    /// 归位的保护边界：用户 body 是 none / 文本系 / urlencoded 信封或
+    /// legacy 纯文本（有意选择、body 不可承接 form 行）时 formData 行维持
+    /// 铺 params 的现状——归位不得以丢值为代价；非 multipart 接口
+    /// （GET /users）全程不受影响。
+    #[tokio::test]
+    async fn multipart_swagger2_user_other_body_kind_keeps_params_rows() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        fetch_seed(&pool, MULTIPART_SWAGGER2_FIXTURE).await;
+        seed_user_row(
+            &pool,
+            "POST /uploads",
+            Some("原始文本"),
+            r#"[{"name":"file","value":"D:/keep.bin"}]"#,
+        )
+        .await;
+
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        assert_eq!(ud.body.as_deref(), Some("原始文本"), "legacy 纯文本保真");
+        let params: serde_json::Value = serde_json::from_str(&ud.params).unwrap();
+        assert_eq!(
+            params[0]["name"], "file",
+            "body 不可承接 form 时不归位（行留 params）"
+        );
+        assert_eq!(params[0]["value"], "D:/keep.bin", "已填值原地保留");
+
+        // 非 multipart 接口（GET 无 body 定义）对齐行为不变
+        let ud = user_row(&pool, "GET /users").await.unwrap();
+        let params: serde_json::Value = serde_json::from_str(&ud.params).unwrap();
+        assert_eq!(
+            params[0]["name"], "page",
+            "非 multipart 接口 params 照常铺行"
+        );
+        assert_eq!(ud.body, None, "非 multipart 接口不铺 form 信封");
+    }
+
+    /// form-data 信封的二次同步对齐（params 先例「补缺删多、已填值不动」）：
+    /// 文档新字段补行（type/description 随定义、值恒空），文档删掉的字段
+    /// 行剔除，保留行的已填值 / 启停 / 标注原样。
+    #[tokio::test]
+    async fn multipart_form_envelope_resync_aligns_rows_keeps_user_values() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let gen1 = post_openapi3(&[(
+            "/uploads",
+            r#"{"multipart/form-data": {"schema": {"type": "object", "properties": {
+                "note": {"type": "string", "description": "附件说明"},
+                "file": {"type": "string", "format": "binary", "description": "上传的文件"}}}}}"#,
+        )]);
+        fetch_seed(&pool, &gen1).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        // 用户已填值 / 禁用 / 自定标注（file 行未设 enabled＝缺省启用）
+        seed_user_row(
+            &pool,
+            "POST /uploads",
+            Some(
+                r#"{"kind":"form-data","rows":[{"name":"note","value":"发票","enabled":false,"type":"string","description":"旧标注"},{"name":"file","value":"D:/a.png"}]}"#,
+            ),
+            "[]",
+        )
+        .await;
+        // 二代文档：note 删除、memo 新增、file 保持
+        let gen2 = post_openapi3(&[(
+            "/uploads",
+            r#"{"multipart/form-data": {"schema": {"type": "object", "properties": {
+                "file": {"type": "string", "format": "binary", "description": "上传的文件"},
+                "memo": {"type": "string", "description": "备注"}}}}}"#,
+        )]);
+        fetch_seed(&pool, &gen2).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        let rows = envelope_form_rows(&ud.body.as_deref().expect("对齐写回"));
+        assert_eq!(rows.len(), 2, "删一补一");
+        let file = rows.iter().find(|r| r["name"] == "file").unwrap();
+        assert_eq!(file["value"], "D:/a.png", "已填值不动");
+        assert!(
+            file.get("description").is_none(),
+            "保留行的标注是用户覆写位（用户未写不落键，文档不回填）"
+        );
+        let memo = rows.iter().find(|r| r["name"] == "memo").unwrap();
+        assert_eq!(memo["type"], "string");
+        assert_eq!(memo["description"], "备注");
+        assert_eq!(memo["value"], "", "补行值恒空");
+        assert!(
+            rows.iter().all(|r| r["name"] != "note"),
+            "文档已删字段行剔除（含用户旧标注）"
+        );
+    }
+
+    /// form 行集的同名多行保留（多文件 / 数组字段靠同名多行录入，文件
+    /// 选择器单选、发送侧逐行成 part）：定义内同名行全保留、缺行照常补；
+    /// 行集无其他变化时不写回（幂等）。
+    #[tokio::test]
+    async fn multipart_form_envelope_keeps_same_name_rows() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        fetch_seed(&pool, MULTIPART_OPENAPI3_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        // 数组 of binary 字段两条同名 photos 行（多文件录入形态）各填一值：
+        // 行集无缺无多＝对齐无变化，不写回
+        let envelope = r#"{"kind":"form-data","rows":[{"name":"photos","value":"a.png"},{"name":"photos","value":"b.png"}]}"#;
+        seed_user_row(&pool, "POST /uploads/files", Some(envelope), "[]").await;
+        fetch_seed(&pool, MULTIPART_OPENAPI3_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+        let ud = user_row(&pool, "POST /uploads/files").await.unwrap();
+        assert_eq!(
+            ud.body.as_deref(),
+            Some(envelope),
+            "定义内同名行全保留，行集无其他变化不写回"
+        );
+
+        // 同名多行之外还缺一个定义行：缺行补上（值恒空），两条同名行原样
+        let envelope = r#"{"kind":"form-data","rows":[{"name":"attachment","value":"a.zip"},{"name":"attachment","value":"b.zip"}]}"#;
+        seed_user_row(&pool, "POST /uploads/file", Some(envelope), "[]").await;
+        fetch_seed(&pool, MULTIPART_OPENAPI3_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+        let ud = user_row(&pool, "POST /uploads/file").await.unwrap();
+        let rows = envelope_form_rows(ud.body.as_deref().expect("补缺写回"));
+        assert_eq!(rows.len(), 3, "两条同名行 + 补一行");
+        assert_eq!(rows[0]["name"], "attachment");
+        assert_eq!(rows[0]["value"], "a.zip", "同名行第一条值不动");
+        assert_eq!(rows[1]["name"], "attachment");
+        assert_eq!(rows[1]["value"], "b.zip", "同名行第二条不删除");
+        let note = rows.iter().find(|r| r["name"] == "note").unwrap();
+        assert_eq!(note["type"], "string");
+        assert_eq!(note["value"], "", "缺行补行值恒空");
+    }
+
+    /// body 行集为 `rows: null`＝空行集，照常补缺与归位迁移：params 列
+    /// 已填的 formData 行值迁入对应 body 行，不因 null 提前放弃整列。
+    #[tokio::test]
+    async fn multipart_form_envelope_null_rows_still_migrates_params_values() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        fetch_seed(&pool, MULTIPART_SWAGGER2_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        seed_user_row(
+            &pool,
+            "POST /uploads",
+            Some(r#"{"kind":"form-data","rows":null}"#),
+            r#"[{"name":"note","value":"发票","type":"string"},{"name":"file","value":"D:/pic/a.png","type":"file"}]"#,
+        )
+        .await;
+        fetch_seed(&pool, MULTIPART_SWAGGER2_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        let rows = envelope_form_rows(ud.body.as_deref().expect("null rows 按空行集写回"));
+        let file = rows.iter().find(|r| r["name"] == "file").unwrap();
+        assert_eq!(
+            file["value"], "D:/pic/a.png",
+            "params 已填值迁移（两头不落空）"
+        );
+        assert_eq!(file["type"], "file");
+        let note = rows.iter().find(|r| r["name"] == "note").unwrap();
+        assert_eq!(note["value"], "发票", "非 file 行的已填值同样迁移");
+    }
+
+    /// 迁移源只取 formData 位置参数：OpenAPI 3 multipart 接口的请求体
+    /// schema 属性与 query 参数同名时，params 列（query 位置）的已填行
+    /// 不拷进表单 body——补缺铺出的行值恒空。
+    #[tokio::test]
+    async fn multipart_openapi3_migration_ignores_non_form_params() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        // multipart 请求体属性 note 与 query 参数 note 同名
+        let doc = r#"{"openapi": "3.0.1", "info": {"title": "t", "version": "1"}, "paths": {"/uploads": {"post": {"parameters": [{"name": "note", "in": "query", "description": "备注", "schema": {"type": "string"}}], "requestBody": {"content": {"multipart/form-data": {"schema": {"type": "object", "properties": {"note": {"type": "string", "description": "附件说明"}}}}}}, "responses": {"200": {"description": "ok"}}}}}}"#;
+        fetch_seed(&pool, doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        // body 为空 form 信封（无 rows），params 列 note 行已填 query 用值
+        seed_user_row(
+            &pool,
+            "POST /uploads",
+            Some(r#"{"kind":"form-data"}"#),
+            r#"[{"name":"note","value":"查询用值","type":"string"}]"#,
+        )
+        .await;
+        fetch_seed(&pool, doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        let rows = envelope_form_rows(ud.body.as_deref().expect("空信封补缺写回"));
+        let note = rows.iter().find(|r| r["name"] == "note").unwrap();
+        assert_eq!(
+            note["value"], "",
+            "query 行值不拷进表单 body（迁移源只认 formData 位置）"
+        );
+    }
+
+    /// params 侧同名行全部迁入 body（多文件在 params 列的同名多行录入
+    /// 形态）：两条同名 file 行值原样迁入、params 列清出，重复同步零
+    /// 写回（幂等）。
+    #[tokio::test]
+    async fn multipart_form_envelope_migrates_all_same_name_param_rows() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        seed_user_row(
+            &pool,
+            "POST /uploads",
+            None,
+            r#"[{"name":"file","value":"D:/a.png","type":"file"},{"name":"file","value":"D:/b.png","type":"file"}]"#,
+        )
+        .await;
+        fetch_seed(&pool, MULTIPART_SWAGGER2_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        let body_after = ud.body.clone();
+        let rows = envelope_form_rows(ud.body.as_deref().expect("迁移写回"));
+        let file_rows: Vec<_> = rows.iter().filter(|r| r["name"] == "file").collect();
+        assert_eq!(file_rows.len(), 2, "params 侧同名行全部迁入");
+        assert_eq!(file_rows[0]["value"], "D:/a.png");
+        assert_eq!(file_rows[1]["value"], "D:/b.png", "同名第二条不丢");
+        assert_eq!(file_rows[0]["type"], "file");
+        let params: serde_json::Value = serde_json::from_str(&ud.params).unwrap();
+        assert_eq!(params, serde_json::json!([]), "params 列清出已迁移行");
+
+        // 重复同步：迁移已发生（params 列无行）＝零变化不写回
+        fetch_seed(&pool, MULTIPART_SWAGGER2_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        assert_eq!(ud.body, body_after, "幂等：重复同步不写回");
+    }
+
+    /// body 已有同名行时 params 侧同名行接在其后（不去重不丢弃）：body
+    /// 一行 file 在前，params 两行 file 依次接后，值全部原样。
+    #[tokio::test]
+    async fn multipart_form_envelope_appends_same_name_param_rows_after_existing() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        seed_user_row(
+            &pool,
+            "POST /uploads",
+            Some(r#"{"kind":"form-data","rows":[{"name":"file","value":"D:/keep.png"}]}"#),
+            r#"[{"name":"file","value":"D:/x.png","type":"file"},{"name":"file","value":"D:/y.png","type":"file"}]"#,
+        )
+        .await;
+        fetch_seed(&pool, MULTIPART_SWAGGER2_FIXTURE).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        let rows = envelope_form_rows(ud.body.as_deref().expect("追加写回"));
+        let file_rows: Vec<_> = rows.iter().filter(|r| r["name"] == "file").collect();
+        assert_eq!(file_rows.len(), 3, "body 原行在前，params 两行接在其后");
+        assert_eq!(file_rows[0]["value"], "D:/keep.png", "body 原行值原样在前");
+        assert_eq!(file_rows[1]["value"], "D:/x.png");
+        assert_eq!(file_rows[2]["value"], "D:/y.png");
+    }
+
+    /// query 与 formData 参数同名时归位仍幂等：该名字的 params 行在
+    /// params 对齐后仍保留，只在 body 缺行时迁入首条匹配行，不随同步
+    /// 累积追加。
+    #[tokio::test]
+    async fn multipart_form_envelope_shared_name_with_query_param_stays_idempotent() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        // note 同时声明 query 与 formData 位置（params 行无法逐行区分）
+        let doc = r#"{"swagger": "2.0", "info": {"title": "t", "version": "1"}, "paths": {"/uploads": {"post": {"tags": ["默认"], "summary": "传", "consumes": ["multipart/form-data"], "parameters": [{"name": "note", "in": "query", "type": "string", "description": "备注"}, {"name": "note", "in": "formData", "type": "string", "description": "附件说明"}, {"name": "file", "in": "formData", "type": "file", "description": "上传的文件"}], "responses": {"200": {"description": "ok"}}}}}}"#;
+        fetch_seed(&pool, doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        seed_user_row(
+            &pool,
+            "POST /uploads",
+            None,
+            r#"[{"name":"note","value":"查询用值","type":"string"},{"name":"file","value":"a.png","type":"file"}]"#,
+        )
+        .await;
+        fetch_seed(&pool, doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        let body_first = ud.body.clone();
+        let rows = envelope_form_rows(body_first.as_deref().expect("归位写回"));
+        assert_eq!(
+            rows.iter().filter(|r| r["name"] == "note").count(),
+            1,
+            "query 与 formData 同名：note 只迁入一条"
+        );
+
+        // 重复同步：params 里 note 行仍在（query 位置对齐保留），不得再追加
+        fetch_seed(&pool, doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+        let ud = user_row(&pool, "POST /uploads").await.unwrap();
+        assert_eq!(ud.body, body_first, "幂等：同名行不随同步累积");
     }
 }

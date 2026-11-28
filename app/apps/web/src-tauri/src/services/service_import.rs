@@ -1,10 +1,12 @@
 //! 服务批量导入应用服务（Swashbuckle 入口页发现）：
 //!
 //! - 发现（`import_discover`）：入口页地址（相对工作空间 BaseUrl 或完整
-//!   URL）→ reqwest 拉取 HTML → 收窄解析 Swashbuckle index 页注入的配置
-//!   → 分组清单（分组名 + 文档绝对地址），不建服务。
+//!   URL）→ reqwest 拉取 → 内容判型分派（JSON 以首个非空白字符 `{`/`[`
+//!   识别、HTML 以 `<!doctype html`/`<html` 开头识别，响应头与 URL 形态
+//!   仅辅助）→ 分组清单（分组名 + 文档绝对地址），不建服务。
 //! - 落库（`import_create`）：勾选分组 → 单事务逐条建服务；导入服务必有
 //!   文档地址，与现有服务重名自动追加序号（用户强行勾选重名分组的消歧）。
+//!   落库不做文档归一——接口入树与可用性校验归同步域拉取链路。
 //!
 //! 解析收窄原则：Swashbuckle（Swashbuckle.AspNetCore 5/6）注入 index.html
 //! 的是 JSON 序列化文本（键恒带引号），故只认三种带引号键形态——
@@ -80,34 +82,20 @@ pub async fn discover(
         })?;
     let entry_url = resolve_entry_url(entry_url, workspace.base_url.as_deref())?;
     let html = fetch_text(&entry_url).await?;
-    let mut pairs = match parse_swashbuckle_index(&html) {
-        Some(IndexParseOutcome::Groups(pairs)) => pairs,
-        Some(IndexParseOutcome::ConfigUrl(config_url)) => {
-            // 配置页是独立 JSON（swagger-config.json 形态）：二次拉取后解析其 urls
-            let config_abs = resolve_document_url(&entry_url, &config_url)?;
-            let config_json = fetch_text(&config_abs).await?;
-            extract_urls_array(&config_json).ok_or_else(|| {
-                AppError::new(
-                    codes::IMPORT_PAGE_UNRECOGNIZED,
-                    "config page has no urls array",
-                )
-            })?
+    // 内容判型分派（响应头与 URL 形态仅辅助——服务器返回不规范
+    // Content-Type 时判型不退化）：JSON 载荷优先按 OpenAPI/Swagger 文档
+    // 直读（入口地址本身即文档，单分组导入）；不是文档再走 Swashbuckle
+    // 配置解析（urls 数组 / configUrl / 顶格 url 三形态）。其余载荷
+    // （HTML 入口页、带引号键的 JS 配置）直接配置解析，识别不出显式
+    // 拒绝。文档直读前置后，文档 JSON 的 servers.url 不会被「顶格 url
+    // 单分组」分支误吞成入口页引用。
+    let mut pairs = if crate::domain::content::is_json_payload(&html) {
+        match detect_openapi_document(&html) {
+            Some(title) => vec![(title, entry_url.clone())],
+            None => resolve_swashbuckle_config(&html, &entry_url).await?,
         }
-        None => {
-            // 入口页不是 Swashbuckle 索引：回退按 OpenAPI/Swagger 文档 JSON
-            // 直读——入口地址本身即文档（单分组导入，分组名取 info.title）；
-            // 两者皆非才报未识别（引导改走「新建服务＋同步拉取」）
-            match detect_openapi_document(&html) {
-                Some(title) => vec![(title, entry_url.clone())],
-                None => {
-                    return Err(AppError::new(
-                        codes::IMPORT_PAGE_UNRECOGNIZED,
-                        "entry is neither a swagger UI index page nor an OpenAPI document; \
-                         create the service manually and use sync fetch instead",
-                    ));
-                }
-            }
-        }
+    } else {
+        resolve_swashbuckle_config(&html, &entry_url).await?
     };
     if pairs.is_empty() {
         return Err(AppError::new(
@@ -126,6 +114,34 @@ pub async fn discover(
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(ImportDiscoverDto { entry_url, groups })
+}
+
+/// Swashbuckle 配置解析（三形态收窄）：`"urls"` 分组数组 → `"configUrl"`
+/// 独立配置页（二次拉取 JSON 解析其 urls）→ 顶格 `"url"`（+ 可选 `"name"`）
+/// 单分组；三者皆无＝未识别，显式拒绝（宁可拒绝不猜错）。
+async fn resolve_swashbuckle_config(
+    page: &str,
+    page_url: &str,
+) -> Result<Vec<(Option<String>, String)>, AppError> {
+    match parse_swashbuckle_index(page) {
+        Some(IndexParseOutcome::Groups(pairs)) => Ok(pairs),
+        Some(IndexParseOutcome::ConfigUrl(config_url)) => {
+            // 配置页是独立 JSON（swagger-config.json 形态）：二次拉取后解析其 urls
+            let config_abs = resolve_document_url(page_url, &config_url)?;
+            let config_json = fetch_text(&config_abs).await?;
+            extract_urls_array(&config_json).ok_or_else(|| {
+                AppError::new(
+                    codes::IMPORT_PAGE_UNRECOGNIZED,
+                    "config page has no urls array",
+                )
+            })
+        }
+        None => Err(AppError::new(
+            codes::IMPORT_PAGE_UNRECOGNIZED,
+            "entry is neither a swagger UI index page nor an OpenAPI document; \
+             create the service manually and use sync fetch instead",
+        )),
+    }
 }
 
 /// 批量建服务：单事务逐条插入；与现有服务或本批已建名重名时追加
@@ -389,9 +405,11 @@ fn match_bracket(html: &str, open: usize) -> Option<usize> {
     None
 }
 
-/// 入口内容本身即 OpenAPI/Swagger 文档的宽松判定：JSON 对象带 `openapi`
-/// 或 `swagger` 版本字段即视作文档（真实结构校验在同步拉取链路）；命中
-/// 返回 `info.title`（缺省 None→由分组名推导兜底），非文档返回 None。
+/// 入口内容本身即 OpenAPI/Swagger 文档的宽松判定（JSON 载荷的直读通道，
+/// 先于 Swashbuckle 配置解析——文档 JSON 的 servers.url 不会被「顶格
+/// url」分支误吞）：JSON 对象带 `openapi` 或 `swagger` 版本字段即视作文
+/// 档（真实结构校验在同步拉取链路）；命中返回 `info.title`（缺省
+/// None→由分组名推导兜底），非文档返回 None。
 fn detect_openapi_document(text: &str) -> Option<Option<String>> {
     let value: serde_json::Value = serde_json::from_str(text).ok()?;
     let obj = value.as_object()?;
@@ -588,6 +606,92 @@ mod tests {
             None
         );
         assert_eq!(detect_openapi_document("[1,2]"), None);
+    }
+
+    // —— discover 全链路（本地 mock 服务器；判型以内容为准，不依赖响应头）——
+
+    /// 最小本地 HTTP 服务器（测试专用，不依赖公网）：对每个连接回写固定
+    /// 头 + body；content_type 可设不规范值（HTML 配 application/json），
+    /// 验证判型不依赖响应头。
+    async fn spawn_test_server(body: &'static str, content_type: &'static str) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let body = body;
+                tokio::spawn(async move {
+                    // 读掉请求头（最小消费，不解析）
+                    let mut buf = [0u8; 4096];
+                    let _ = socket.read(&mut buf).await;
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = socket.write_all(head.as_bytes()).await;
+                    let _ = socket.write_all(body.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}/swagger/index.html")
+    }
+
+    /// HTML 入口页（Swashbuckle 注入形态）且 Content-Type 不规范（HTML 配
+    /// application/json 头）：判型以内容为准，分组照常提取（文档相对地址
+    /// 相对入口页解析为绝对地址）。
+    #[tokio::test]
+    async fn discover_extracts_groups_from_html_page_with_wrong_content_type() {
+        let pool = memory_pool().await;
+        ws_support::seed_workspace(&pool, "w1", "一").await;
+        let body = r##"<!DOCTYPE html><html><head><title>Swagger UI</title></head><body>
+            <script>window.onload = function () { const ui = SwaggerUIBundle({"dom_id":"#swagger-ui","urls":[{"url":"/swagger/v1/swagger.json","name":"V1"},{"url":"/swagger/admin/swagger.json","name":"Admin"}]}); };</script>
+            </body></html>"##;
+        let entry = spawn_test_server(body, "application/json").await;
+        let dto = discover(&pool, "w1", &entry).await.unwrap();
+        assert_eq!(dto.entry_url, entry);
+        assert_eq!(dto.groups.len(), 2);
+        assert_eq!(dto.groups[0].name, "V1");
+        let origin = entry.trim_end_matches("/swagger/index.html");
+        assert_eq!(
+            dto.groups[0].doc_url,
+            format!("{origin}/swagger/v1/swagger.json")
+        );
+        assert_eq!(dto.groups[1].name, "Admin");
+        assert_eq!(
+            dto.groups[1].doc_url,
+            format!("{origin}/swagger/admin/swagger.json")
+        );
+    }
+
+    /// 非文档纯文本响应：既非文档也非入口页，显式拒绝（IMPORT_PAGE_UNRECOGNIZED）。
+    #[tokio::test]
+    async fn discover_rejects_non_document_payload() {
+        let pool = memory_pool().await;
+        ws_support::seed_workspace(&pool, "w1", "一").await;
+        let entry = spawn_test_server("hello, not a document", "text/html").await;
+        let err = discover(&pool, "w1", &entry).await.unwrap_err();
+        assert_eq!(err.code, codes::IMPORT_PAGE_UNRECOGNIZED);
+    }
+
+    /// OpenAPI 文档直链（含 servers 数组）：文档直读前置后单分组导入且
+    /// 文档地址＝入口地址本身——servers.url 不被「顶格 url 单分组」分支
+    /// 误吞（曾据此把服务器根地址当文档地址落库，同步拉取必然打偏）。
+    #[tokio::test]
+    async fn discover_openapi_document_direct_read_ignores_servers_url() {
+        let pool = memory_pool().await;
+        ws_support::seed_workspace(&pool, "w1", "一").await;
+        let body = r##"{"openapi":"3.0.3","info":{"title":"靶机服务","version":"1.0.0"},
+            "servers":[{"url":"http://192.0.2.1:8080","description":"靶机"}],
+            "paths":{"/ping":{"get":{"responses":{"200":{"description":"ok"}}}}}}"##;
+        let entry = spawn_test_server(body, "application/json").await;
+        let dto = discover(&pool, "w1", &entry).await.unwrap();
+        assert_eq!(dto.groups.len(), 1);
+        assert_eq!(dto.groups[0].name, "靶机服务");
+        assert_eq!(dto.groups[0].doc_url, entry);
     }
 
     // —— 重名消歧 ——

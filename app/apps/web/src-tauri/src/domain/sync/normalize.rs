@@ -33,16 +33,14 @@ use crate::error::codes;
 /// 把一份 swagger.json / openapi.json 原文归一为统一模型。
 ///
 /// 校验口径：可解析 JSON、含 `swagger` / `openapi` 版本
-/// 字段、版本在支持矩阵内；不满足＝`SYNC_BAD_SWAGGER`。路由模板走
-/// [`crate::domain::endpoint::validate_path_template`]（非法模板整份拒绝——
-/// 入树必须过同一校验，与其应用时炸不如拉取时报）。
+/// 字段、版本在支持矩阵内；不满足＝`SYNC_BAD_SWAGGER`。JSON 解析失败
+/// （拿到的不是 JSON 文档——入口页 HTML 误当文档地址的常见形态）报
+/// 可操作的引导文案而非 serde 行号原文，原始解析细节进 details 供诊断。
+/// 路由模板走 [`crate::domain::endpoint::validate_path_template`]（非法
+/// 模板整份拒绝——入树必须过同一校验，与其应用时炸不如拉取时报）。
 pub fn normalize(raw: &str) -> Result<UnifiedDoc, AppError> {
-    let mut value: serde_json::Value = serde_json::from_str(raw).map_err(|err| {
-        AppError::new(
-            codes::SYNC_BAD_SWAGGER,
-            format!("document is not valid JSON: {err}"),
-        )
-    })?;
+    let mut value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|err| not_json_error(raw, err))?;
     match value.get("swagger").and_then(|v| v.as_str()) {
         Some(version) if version.starts_with("2") => {
             // v2 JSON 层预处理（进 crate 模型前）：
@@ -124,6 +122,20 @@ fn bad_swagger(err: serde_json::Error) -> AppError {
         codes::SYNC_BAD_SWAGGER,
         format!("document does not match the declared spec shape: {err}"),
     )
+}
+
+/// 非 JSON / JSON 语法损坏载荷的统一错误：内容判型点名 HTML 页面（入口页
+/// 误当文档地址的常见形态）给出可操作引导，不裸抛 serde 的行号原文；
+/// 原始解析细节进 details（诊断面 / 日志可查）。
+fn not_json_error(raw: &str, err: serde_json::Error) -> AppError {
+    let message = if crate::domain::content::is_html_payload(raw) {
+        "document looks like an HTML page; the doc url should point to the \
+         OpenAPI/Swagger JSON document itself"
+    } else {
+        "document is not an OpenAPI/Swagger JSON document"
+    };
+    AppError::new(codes::SYNC_BAD_SWAGGER, message)
+        .with_details(serde_json::json!({ "parse_error": err.to_string() }))
 }
 
 fn unsupported_version(field: &str, version: &str) -> AppError {
@@ -1048,6 +1060,55 @@ mod tests {
             let err = normalize(raw).unwrap_err();
             assert_eq!(err.code, codes::SYNC_BAD_SWAGGER, "input: {raw}");
         }
+    }
+
+    /// HTML 页面误当文档地址：报点名 HTML 的引导文案而非 serde 行号原文；
+    /// 原始解析细节进 details（parse_error）供诊断面。
+    #[test]
+    fn html_payload_gets_guidance_not_serde_text() {
+        let raw = "<!DOCTYPE html><html><body><script>window.ui = SwaggerUIBundle({});</script></body></html>";
+        let err = normalize(raw).unwrap_err();
+        assert_eq!(err.code, codes::SYNC_BAD_SWAGGER);
+        assert!(
+            err.message.contains("HTML page"),
+            "message must name the HTML page form: {}",
+            err.message
+        );
+        assert!(
+            !err.message.contains("expected value"),
+            "serde raw text must not leak into the message: {}",
+            err.message
+        );
+        assert!(
+            err.details
+                .as_ref()
+                .and_then(|d| d.get("parse_error"))
+                .is_some(),
+            "serde detail must be preserved in details for diagnosis"
+        );
+    }
+
+    /// 非 JSON 纯文本（既非 HTML 也非文档）：同样不裸抛 serde 原文。
+    #[test]
+    fn plain_text_payload_reports_plain_guidance() {
+        let err = normalize("hello, not a document").unwrap_err();
+        assert_eq!(err.code, codes::SYNC_BAD_SWAGGER);
+        assert!(err.message.contains("not an OpenAPI/Swagger JSON"));
+        assert!(!err.message.contains("line 1 column 1"));
+    }
+
+    /// JSON 语法损坏（截断文档）：引导文案同样生效，细节进 details。
+    #[test]
+    fn truncated_json_reports_guidance_with_parse_detail() {
+        let err = normalize(r#"{"openapi":"3.0.0","info":{"title":"截"#).unwrap_err();
+        assert_eq!(err.code, codes::SYNC_BAD_SWAGGER);
+        assert!(!err.message.contains("EOF"));
+        assert!(
+            err.details
+                .as_ref()
+                .and_then(|d| d.get("parse_error"))
+                .is_some()
+        );
     }
 
     /// 循环引用不死锁：User.friends 自引用在第二层截断（truncated＋引用名）。

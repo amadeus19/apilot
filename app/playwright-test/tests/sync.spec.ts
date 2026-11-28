@@ -224,7 +224,8 @@ test.describe('Phase 5 同步 E2E 全链路', () => {
     // （服务卡头与空态引导各有一个「批量导入」入口，按 testid 取卡头入口）
     await page.getByTestId('workspace-service-import').click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByLabel('入口页地址').fill(`${fixtureBaseUrl}/openapi.json`)
+    const entryInput = dialog.getByLabel('入口页地址')
+    await entryInput.fill(`${fixtureBaseUrl}/openapi.json`)
     await dialog.getByRole('button', { name: '发现服务' }).click()
     await dialog.getByText('发现 1 个分组').waitFor()
     await dialog.getByRole('button', { name: '导入 1 个服务' }).click()

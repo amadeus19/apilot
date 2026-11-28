@@ -30,10 +30,10 @@ import { CliStatusBlock } from './CliStatusBlock'
 import { UpdateSourceForm } from './UpdateSourceForm'
 
 /**
- * 开发者组：devMode 开关**常驻**（关掉后仍能再打开），
- * 组内其余条目按 devMode **条件渲染**（关闭即不渲染而非 disabled，
- * 减少视觉噪音；搜索过滤同语义见 SettingsDialog）。devMode 开关（F12 唯一
- * 闸门在 Rust 侧——set_setting 写库成功后由 devtools 服务热更 WebView2
+ * 开发者组：devMode 开关**常驻**（关掉后仍能再打开），组内其余条目按
+ * devMode **条件渲染**（关闭即不渲染而非 disabled，减少视觉噪音；搜索
+ * 过滤同语义见 SettingsDialog）。devMode 开关（F12 唯一闸门在 Rust 侧
+ * ——set_setting 写库成功后由 devtools 服务热更 WebView2
  * AreDevToolsEnabled）＋ logLevel 分段（≤4 档，Rust 热更新链路）
  * ＋ 复制诊断信息（get_diagnostics → 剪贴板）＋ 打开日志目录。
  */

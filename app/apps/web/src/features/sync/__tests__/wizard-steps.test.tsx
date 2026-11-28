@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useProbeStore } from '@/stores/probe.store'
@@ -107,5 +108,92 @@ describe('SelectStep（全选切换与运行态 token）', () => {
     // 取消落定＝中性「已取消」文案（非失败红色错误）
     const cancelledText = screen.getByText('已取消')
     expect(cancelledText.className).not.toContain('text-destructive')
+  })
+})
+
+describe('RunningStep（多个服务同时在途）', () => {
+  beforeEach(() => {
+    useSyncWizardStore.getState().closeWizard()
+  })
+
+  it('服务列表全部可见且各行有自己的状态；拉取中的行各有取消按钮，取消只作用于该服务', async () => {
+    const user = userEvent.setup()
+    useSyncWizardStore.setState({
+      open: true,
+      phase: 'running',
+      runs: {
+        s1: { status: 'fetching', startedAt: Date.now() - 1200 },
+        s2: { status: 'fetching', startedAt: Date.now() - 300 },
+        s3: { status: 'diffing' },
+        s4: { status: 'queued' },
+      },
+    })
+    const cancelSpy = vi.spyOn(useSyncWizardStore.getState(), 'cancelService')
+    render(<RunningStep />, { wrapper: createQueryWrapper() })
+
+    // 每行呈现自己的状态：两路拉取中、一路对比中，未轮到的显示排队
+    const rows = screen.getAllByRole('listitem')
+    expect(rows).toHaveLength(4)
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining('服务一'),
+      expect.stringContaining('服务二'),
+      expect.stringContaining('服务三'),
+      expect.stringContaining('s4'),
+    ])
+    expect(rows[0]!.textContent).toContain('拉取中…')
+    expect(rows[1]!.textContent).toContain('拉取中…')
+    expect(rows[2]!.textContent).toContain('对比中…')
+    expect(rows[3]!.textContent).toContain('排队中')
+
+    // 拉取中的两行各有取消按钮；对比中（只读短任务）与排队行没有
+    const buttons = screen.getAllByTestId('wizard-cancel-fetch')
+    expect(buttons).toHaveLength(2)
+    // 取消第二行：只作用于该服务，另一路在途拉取不受影响
+    await user.click(buttons[1]!)
+    expect(cancelSpy).toHaveBeenCalledTimes(1)
+    expect(cancelSpy).toHaveBeenCalledWith('s2')
+  })
+
+  it('活动面板：多个在途时标题给在途计数，逐行列出各服务的名称、地址与已用时', () => {
+    useSyncWizardStore.setState({
+      open: true,
+      phase: 'running',
+      runs: {
+        s1: { status: 'fetching', startedAt: Date.now() - 1200 },
+        s2: { status: 'fetching', startedAt: Date.now() - 300 },
+        s3: { status: 'queued' },
+      },
+    })
+    render(<RunningStep />, { wrapper: createQueryWrapper() })
+
+    const title = screen.getByText('并行拉取中 · 2 个进行中')
+    const panel = title.parentElement!.parentElement!
+    // 标题＋两行在途服务；排队的不进活动面板
+    const lines = Array.from(panel.querySelectorAll('p'))
+    expect(lines).toHaveLength(3)
+    // 每行三段：名称、地址、已用时（各自的读秒）
+    const [, first, second] = lines
+    expect(within(first!).getByText('服务一')).toBeDefined()
+    expect(within(first!).getByText('http://a')).toBeDefined()
+    expect(first!.textContent).toMatch(/已用时 \d+(\.\d+)?s$/)
+    expect(within(second!).getByText('服务二')).toBeDefined()
+    expect(within(second!).getByText('http://b')).toBeDefined()
+    expect(second!.textContent).toMatch(/已用时 \d+(\.\d+)?s$/)
+    // 总进度按已落定计（0 / 3）
+    expect(panel.textContent).toContain('0 / 3')
+  })
+
+  it('回落到单个在途时恢复单服务标题（与串行编排同一呈现）', () => {
+    useSyncWizardStore.setState({
+      open: true,
+      phase: 'running',
+      runs: {
+        s1: { status: 'fetching', startedAt: Date.now() - 1200 },
+        s2: { status: 'queued' },
+      },
+    })
+    render(<RunningStep />, { wrapper: createQueryWrapper() })
+    expect(screen.getByText('正在拉取 · 服务一')).toBeDefined()
+    expect(screen.queryByText(/并行拉取中/)).toBeNull()
   })
 })

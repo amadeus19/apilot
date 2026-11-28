@@ -1,5 +1,5 @@
 /**
- * Settings panel: group names, setting rows and action copy for the 8-group information architecture.
+ * Settings panel: group names, setting rows and action copy for the 6-group information architecture.
  */
 export const settings = {
   title: 'Settings',
@@ -7,11 +7,7 @@ export const settings = {
   searchPlaceholder: 'Search settings…',
 
   navGeneral: 'General',
-  navGeneralDesc: 'App behaviors such as window closing',
-  navAppearance: 'Appearance',
-  navAppearanceDesc: 'Theme and accent color',
-  navLanguage: 'Language',
-  navLanguageDesc: 'UI display language',
+  navGeneralDesc: 'Theme, language, close behavior and sync fetch',
   navKeybindings: 'Keybindings',
   navKeybindingsDesc: 'Customize command shortcuts',
   navHttp: 'HTTP',
@@ -21,6 +17,8 @@ export const settings = {
   navDeveloper: 'Developer',
   navDeveloperDesc: 'Diagnostics and debugging tools',
   advancedTitle: 'Advanced',
+  /** Section heading of the "Sync" block in General (parallel-fetch preference) */
+  syncSectionTitle: 'Sync',
   cliLabel: 'Command line interface',
   cliDescription: 'Interact with Apilot from the command line',
   cliDialogTitle: 'Set up the CLI for your terminal',
@@ -54,22 +52,7 @@ export const settings = {
 
   searchNoResults: 'No matching settings',
 
-  // General group (close button behavior)
-  closeBehaviorLabel: 'Close button behavior',
-  closeBehaviorDesc: 'What happens when the window close button is clicked',
-  closeBehaviorAsk: 'Ask every time',
-  closeBehaviorTray: 'Minimize to tray',
-  closeBehaviorExit: 'Exit the app',
-
-  // Close confirmation dialog (shown for close requests in ask mode;
-  // Esc / clicking outside cancels — no action bound)
-  closeConfirmTitle: 'Close APilot?',
-  closeConfirmDesc:
-    'Choose what the close button does; you can change it later under Settings → General → Close button behavior.',
-  closeConfirmTray: 'Minimize to tray',
-  closeConfirmExit: 'Exit the app',
-  closeConfirmRemember: 'Remember my choice',
-
+  // General group (theme / accent / UI language / close button behavior, in section order)
   themeLabel: 'Theme',
   themeDesc: 'Choose light, dark, or follow the system',
   themeLight: 'Light',
@@ -84,13 +67,26 @@ export const settings = {
   accentOrange: 'Orange',
   accentRose: 'Rose',
   accentGraphite: 'Graphite',
-
   languageLabel: 'UI language',
   languageDesc: 'Applies instantly, no restart needed',
   languageZh: '中文',
   languageEn: 'English',
   languageSystem: 'Follow system',
   languageResolved: 'Resolves to: {value}',
+  closeBehaviorLabel: 'Close button behavior',
+  closeBehaviorDesc: 'What happens when the window close button is clicked',
+  closeBehaviorAsk: 'Ask every time',
+  closeBehaviorTray: 'Minimize to tray',
+  closeBehaviorExit: 'Exit the app',
+
+  // Close confirmation dialog (shown for close requests in ask mode;
+  // Esc / clicking outside cancels — no action bound)
+  closeConfirmTitle: 'Close APilot?',
+  closeConfirmDesc:
+    'Choose what the close button does; you can change it later under Settings → General → Close button behavior.',
+  closeConfirmTray: 'Minimize to tray',
+  closeConfirmExit: 'Exit the app',
+  closeConfirmRemember: 'Remember my choice',
 
   httpTimeoutLabel: 'Timeout',
   httpTimeoutDesc: 'Maximum time to wait for a response before failing the request',
@@ -128,6 +124,14 @@ export const settings = {
 
   devModeLabel: 'Developer mode',
   devModeDesc: 'F12 opens DevTools when enabled',
+  // General group "Sync" section: parallel-fetch preference for the sync
+  // wizard (remembered globally; the schedule reads it when a sync starts)
+  parallelFetchLabel: 'Fetch in parallel',
+  parallelFetchDesc:
+    'Fetch multiple service documents concurrently, the rest queued; off = one at a time',
+  parallelFetchConcurrencyLabel: 'Parallel fetch count',
+  parallelFetchConcurrencyDesc: 'Max services fetched at the same time',
+  // Developer group
   logLevelLabel: 'Log level',
   logLevelDesc: 'Minimum level written to log files and the diagnostic buffer',
   copyDiagnostics: 'Copy diagnostics',
@@ -162,6 +166,7 @@ export const settings = {
   buildDebug: 'Debug build',
   buildRelease: 'Release build',
   checkUpdates: 'Check for updates',
+  checkUpdatesChecking: 'Checking…',
   checkUpdateAvailable: 'New version {version} found; grab the installer from the update source',
   checkUpdateAvailableCloud: 'New version {version} found; ready to download and install',
   checkUpdateDowngradeAvailable:
@@ -174,10 +179,26 @@ export const settings = {
     'Update source manifest is invalid or lacks the current platform entry',
   autoCheckUpdates: 'Check for updates automatically',
   autoCheckUpdatesDesc: 'Check the update source for new versions after startup',
-  updateAvailableBadge: 'New version {version} found; verified and ready to install',
+  // Update download flow (auto-download on new version; progress area and status banners)
+  updateDownloadAction: 'Download',
+  updateConnecting: 'Connecting to the download source…',
+  updateWaitingData: 'Waiting for data…',
+  updateDownloading: 'Downloading v{version}',
+  updateDownloadingDowngrade: 'Downloading rollback version v{version}',
+  updatePreparing: 'Verifying and preparing the install…',
+  updateEtaSoon: 'Almost done',
+  updateEtaSeconds: 'About {seconds} s left',
+  updateEtaMinutes: 'About {minutes} min left',
+  updateCancelDownload: 'Cancel',
+  updateCancelled: 'Download of v{version} cancelled',
+  updateDownloadFailed:
+    'Download of v{version} failed: the network dropped or the update source is unreachable.',
+  updateVerifyFailed: 'The installer failed verification and this download was discarded.',
+  updateRetry: 'Retry',
+  updateRetryDownload: 'Download again',
+  updateRollbackToVersion: 'Roll back to this version',
   updateDowngradeBadge:
     'Rollback to {version} available; a downgrade install replaces the current version',
-  downloadAndInstall: 'Download & install',
   updateVerified: 'v{version} downloaded and verified',
   updateInstalling: 'Launching the installer; the app will close…',
   updateReadyTitle: 'Update ready',
@@ -185,6 +206,9 @@ export const settings = {
     'v{version} has been downloaded and verified. Restart now to install? The app will close — reopen it once the installer finishes.',
   updateInstallNow: 'Install now',
   updateLater: 'Later',
+  updateReadyWaiting: 'v{version} is downloaded and verified; restart to finish the install',
+  updateRollbackReadyWaiting:
+    'Rollback package v{version} is ready: install any time in this session; it must be downloaded again after a restart',
   updateCompletedToast: 'Successfully updated to v{version}',
   updateInstallFailed: 'The previous install (v{version}) did not complete; you can retry',
   licenseLink: 'License',
@@ -193,58 +217,55 @@ export const settings = {
   changelogNew: 'New',
   changelogImproved: 'Improved',
   changelogFixed: 'Fixed',
-  changelogV010Date: '2026-09',
-  changelogV010Intro: 'First milestone of APilot 2.0: the new architecture foundation.',
-  changelogV010Item1:
-    'New Tauri 2 + React cross-platform architecture with SQLite-backed settings and the boot payload protocol',
-  changelogV010Item2:
-    'App Shell: title bar, three left-panel views, tab bar and status bar skeleton',
-  changelogV010Item3:
-    'Theme system: three-state following, six accent colors, flash-free boot and the F12 diagnostics channel',
-  changelogV010Item4:
-    'Bilingual UI (Chinese/English) with a three-level missing-key fallback chain',
-  changelogV010Item5: 'Logging: daily rolling files, ring buffer and one-click diagnostics copy',
-  changelogV010Item6:
-    'Task registry and unified shutdown: cancellation chains and resource cleanup guarantees',
-  // v0.9.1 entries transcribed from that release's notes (bilingual two-line intro,
-  // rendered via whitespace-pre-line)
+  changelogV090Date: '2026-11',
+  changelogV090Intro: 'A Windows-first desktop API debugging and testing tool.',
+  changelogV090Item1:
+    'HTTP debugging: header, query and path parameters; JSON, form and file-upload bodies; cURL import and export.',
+  changelogV090Item2:
+    'Environment variables: organized by category and effective once active; reference them with {{name}}, with suggestions and hover resolution.',
+  changelogV090Item3:
+    'Workspaces and API sync: multiple workspaces and services; Swagger 2.0 / OpenAPI 3.0 document sync.',
+  changelogV090Item4:
+    'Visual workflows: compose multi-step API flows on a canvas; request, extract, set-variable, condition, parallel, assert and retry nodes.',
+  changelogV090Item5:
+    "CLI and Agent skill: the CLI reads and runs the current workspace's endpoints and workflows from any terminal; an Agent skill for coding agents is included.",
+  changelogV090Item6:
+    'In-app updates: check via Settings › About › Check for updates; update packages are signature-verified, and a mirror prefix can speed up downloads.',
+  // v0.9.1 entries adapted from that release's notes (one intro line per language)
   changelogV091Date: '2026-11',
-  changelogV091Intro:
-    '0.9.0 发布后实测反馈的体验修复批次。\nExperience fixes from real-world feedback after v0.9.0.',
+  changelogV091Intro: 'Experience fixes from real-world feedback after v0.9.0.',
   changelogV091Item1:
-    'Installer icon: the installer and uninstaller now show the app icon instead of the default NSIS one (on machines with an older version installed, shortcuts may still show the old icon — a Windows icon cache residue; reinstall and refresh the icon cache to restore).',
+    'Installer icon: the installer and uninstaller now use the app icon; if old shortcuts still show the previous icon, reinstalling restores it.',
   changelogV091Item2:
-    'Sync scaffolding types: array fields are no longer scaffolded as null; skeletons are generated from the first element (scalar arrays get [0]/[""], object arrays get a one-level object skeleton); nested objects no longer lose keys or fall back to null; POST bodies that are arrays directly now scaffold correctly; the first scaffold prefers the document\'s request-body-level example. Nulls already written and user-filled content (including dictionary forms) are preserved as-is after re-syncing.',
+    'Sync body scaffolding: arrays scaffold from their first element, nested objects no longer lose keys or fall back to null, and array request bodies scaffold correctly; the document example is preferred and already-filled content stays as-is.',
   changelogV091Item3:
-    'Selectable API docs examples: request/response examples and parameter example values support text selection (including right-click copy) and a hover copy button.',
+    'Copyable API docs examples: request/response and parameter example values support text selection and a hover copy button.',
   changelogV091Item4:
-    'History detail formatting: JSON request/response bodies render indented with syntax highlighting and are selectable for copying; truncated or non-JSON content stays verbatim.',
+    'History detail formatting: JSON request/response bodies render indented and are selectable for copying.',
   changelogV091Item5:
-    'cURL import dialog: pasting long commands no longer stretches the window; content scrolls internally once it overflows (batch variable add, variable import and extractor node batch editing fixed with the same approach).',
+    'Long-text dialogs: cURL import, batch variable add, variable import and extractor node batch editing no longer stretch with long content; overflowing content scrolls internally.',
   changelogV091Item6:
-    'Workflow body override cursor: editing in the middle of the text no longer jumps the cursor to the end (node names and each override input fixed as well).',
+    'Workflow input cursor: editing in the middle of the text no longer jumps the cursor to the end (body overrides, node names and override rows).',
   changelogV091Item7:
-    'Close button behavior: clicking the top-right close now offers "Minimize to tray" or "Quit app", with a "Remember my choice" option; change it later under Settings › General › Close button behavior.',
+    'Close button behavior: closing the window can minimize to tray or quit the app, with the choice remembered; change it later under Settings › General › Close button behavior.',
   changelogV091Item8:
-    'System tray: a resident tray icon; left-click restores the main window, and the menu supports "Show APilot / Quit" (menu language follows the UI language setting).',
+    'System tray: a resident tray icon; a single click brings up the main window, and the menu can show or quit the app.',
   changelogV091Item9:
     'Single instance: launching again no longer opens a second instance; the existing window is brought up instead.',
-  changelogV091Item10:
-    'The workspace auth (Bearer Token) default placeholder changed from {{access_token}} to {{access-token}} (affects newly created workspaces only; existing workspaces are unaffected).',
   // v0.9.2 entries share the release notes of this version (3 new: CLI flags /
   // skill guide / response snapshot window, 2 fixed: workspace resolution /
   // content-type inheritance); key order groups entries by badge type
   changelogV092Date: '2026-11',
   changelogV092Intro:
-    '0.9.1 发布后聚焦 CLI 集成与响应快照窗的功能批次。\nFeature batch focused on CLI integration and the response snapshot window after v0.9.1.',
+    'Feature batch focused on CLI integration and the response snapshot window after v0.9.1.',
   changelogV092Item1:
-    'CLI body flags: apilot api run gains --body-file (reads the request body from a file, same semantics as --body) and --form / --form-file (line-level overrides for form text fields and file uploads); long bodies and multipart no longer depend on inline terminal escaping.',
+    'CLI body flags: apilot api run gains --body-file (request body read from a file) and --form / --form-file (form fields and file uploads); long bodies and file uploads no longer depend on terminal escaping.',
   changelogV092Item2:
-    'Agent skill PowerShell guide: the bundled Agent skill adds quoting guidance for PowerShell — inline JSON double quotes get stripped there, so request bodies should prefer a local file via --body-file, letting coding agents build correct commands in PowerShell.',
+    'Agent skill: added PowerShell quoting guidance — prefer writing the request body to a file via --body-file so inline JSON double quotes are not stripped.',
   changelogV092Item3:
-    'Response snapshot window: the response body toolbar gains a "Float" action that pops the current response into a separate always-on-top window; content renders in a Monaco editor with line numbers and folding, editable with one-click JSON formatting; the snapshot is a fixed copy of the moment it was popped, and floating again reuses the same window with the new content; always-on-top toggles, position and size are remembered, the theme follows the main window, and it stays visible when the main window hides to the tray.',
+    'Response snapshot window: the response body toolbar gains a "Float" action that pops the current response into a separate always-on-top window; content is editable with one-click JSON formatting, and position and size are remembered; the snapshot is a fixed copy of the moment it was popped and does not follow the main window.',
   changelogV092Item4:
-    'CLI workspace selection: with --workspace set, endpoint lookup, base_url, variables and auth now all resolve from the selected workspace (previously only endpoint lookup used it while the send chain still assembled from the current workspace, so requests could hit the wrong target when the two differed).',
+    'CLI workspace selection: with --workspace set, endpoint lookup, base_url, variables and auth all resolve from the selected workspace, so requests no longer hit the wrong target.',
   changelogV092Item5:
-    "CLI body content type: when --body / --body-file overrides the request body, Content-Type now inherits the endpoint's saved body type (json/xml/text/urlencoded each mapped; multipart boundaries are engine-generated); content sniffing applies only when the endpoint has no saved body (e.g. an XML endpoint's overridden body is no longer sent as plain text).",
+    "CLI body content type: when --body / --body-file overrides the request body, Content-Type automatically follows the endpoint's saved body type (an XML endpoint is no longer sent as plain text).",
 } as const

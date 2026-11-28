@@ -8,6 +8,12 @@ import {
   resolveLocale,
   resolveTheme,
   SETTINGS_DEFAULTS,
+  IMPORT_ENTRY_URL_CANDIDATES_MAX_COUNT,
+  IMPORT_ENTRY_URL_CANDIDATES_MAX_LENGTH,
+  SETTING_VALUE_MAX_BYTES,
+  importEntryUrlCandidatesByteSize,
+  SYNC_PARALLEL_FETCH_MAX_CONCURRENCY,
+  SYNC_PARALLEL_FETCH_MIN_CONCURRENCY,
   type AccentName,
   type CloseBehaviorAction,
   type HttpSetting,
@@ -65,6 +71,16 @@ interface SettingsState extends ParsedSettings, SystemTruth {
   setAutoCheckUpdates: (enabled: boolean) => void
   /** 关闭按钮行为（弹窗「记住我的选择」与设置面板三选一共用写入口） */
   setCloseBehavior: (action: CloseBehaviorAction) => void
+  /** 同步向导「并行拉取」勾选记忆（全局偏好；拉取调度在每次开始同步时读取，
+   *  运行中改勾选不影响已在途的一轮） */
+  setSyncParallelFetch: (enabled: boolean) => void
+  /** 并行拉取并发数写穿（整数 1–8；越界拒绝返回 false 不落库，合法返回 true） */
+  setSyncParallelFetchConcurrency: (concurrency: number) => boolean
+  /** 入口页地址候选新增（全局清单，追加尾部；按 trim 后值去重）。写前拦截：
+   *  空串 / 超长 / 重复 / 满额 / 整键字节超限拒绝并返回 false，成功返回 true */
+  addImportEntryUrlCandidate: (url: string) => boolean
+  /** 入口页地址候选删除（按值删；不存在的值为无害空操作） */
+  removeImportEntryUrlCandidate: (url: string) => void
   /** 左栏宽度持久化（分栏库 onResize 防抖后调用；null = 清除定制恢复默认） */
   setShellLeftPanelWidth: (width: number | null) => void
   /** 命令键位覆盖写入（null = 显式清空；仅覆盖项落库） */
@@ -169,6 +185,63 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const closeBehavior = { ...get().closeBehavior, action }
     set({ closeBehavior })
     persist('closeBehavior', closeBehavior)
+  },
+
+  setSyncParallelFetch: (enabled) => {
+    const syncParallelFetch = { ...get().syncParallelFetch, enabled }
+    set({ syncParallelFetch })
+    persist('syncParallelFetch', syncParallelFetch)
+  },
+
+  setSyncParallelFetchConcurrency: (concurrency) => {
+    // 写前拦截：整数 1–8 才落库（界面档位与这里的闸门同口径，store 侧再拦
+    // 一道防其他消费面绕过）
+    if (
+      !Number.isInteger(concurrency) ||
+      concurrency < SYNC_PARALLEL_FETCH_MIN_CONCURRENCY ||
+      concurrency > SYNC_PARALLEL_FETCH_MAX_CONCURRENCY
+    ) {
+      return false
+    }
+    const syncParallelFetch = { ...get().syncParallelFetch, concurrency }
+    set({ syncParallelFetch })
+    persist('syncParallelFetch', syncParallelFetch)
+    return true
+  },
+
+  addImportEntryUrlCandidate: (url) => {
+    const trimmed = url.trim()
+    const { items } = get().importEntryUrlCandidates
+    // 写前拦截：空串 / 超长 / 重复 / 满额一律拒绝（界面层按钮态与这里的
+    // 闸门同口径，store 侧再拦一道防其他消费面绕过）
+    if (
+      trimmed === '' ||
+      trimmed.length > IMPORT_ENTRY_URL_CANDIDATES_MAX_LENGTH ||
+      items.includes(trimmed) ||
+      items.length >= IMPORT_ENTRY_URL_CANDIDATES_MAX_COUNT
+    ) {
+      return false
+    }
+    // 条数与单条长度之外还有整键字节上限（Rust 侧 SETTINGS_VALUE_TOO_LARGE
+    // 的同一界线）：按加入后清单计算，超限则不 set、不 persist——persist 是
+    // fire-and-forget，落库失败不回滚，写前拦截才能保证 store 与库不分叉
+    const importEntryUrlCandidates = { items: [...items, trimmed] }
+    if (
+      importEntryUrlCandidatesByteSize(importEntryUrlCandidates.items) > SETTING_VALUE_MAX_BYTES
+    ) {
+      return false
+    }
+    set({ importEntryUrlCandidates })
+    persist('importEntryUrlCandidates', importEntryUrlCandidates)
+    return true
+  },
+
+  removeImportEntryUrlCandidate: (url) => {
+    const { items } = get().importEntryUrlCandidates
+    if (!items.includes(url)) return
+    const importEntryUrlCandidates = { items: items.filter((item) => item !== url) }
+    set({ importEntryUrlCandidates })
+    persist('importEntryUrlCandidates', importEntryUrlCandidates)
   },
 
   setHttp: (patch) => {

@@ -73,11 +73,10 @@ test.describe('Phase 1 App Shell E2E', () => {
     await expect.poll(isDark, { timeout: 5000 }).toBe(before)
   })
 
-  test('场景三：语言切换——设置面板下拉，界面文案即时切换', async ({ appPage }) => {
+  test('场景三：语言切换——设置面板通用组下拉，界面文案即时切换', async ({ appPage }) => {
     const page = appPage
-    // Ctrl+, 打开设置 → 语言组 → 切 English
+    // Ctrl+, 打开设置（默认落通用组，界面语言直接在场）→ 切 English
     await page.keyboard.press('Control+,')
-    await page.getByRole('button', { name: /语言/ }).click()
     await page.getByLabel('界面语言').click()
     await page.getByRole('option', { name: 'English' }).click()
 
@@ -96,7 +95,7 @@ test.describe('Phase 1 App Shell E2E', () => {
     await expect(page.getByRole('dialog')).toBeHidden()
   })
 
-  test('场景四：设置模态开合——7 组导航齐备 + 搜索过滤', async ({ appPage }) => {
+  test('场景四：设置模态开合——6 组导航齐备 + 搜索过滤', async ({ appPage }) => {
     const page = appPage
     // 语言兜底重置：场景三失败残留英文会击穿本场景的中文断言（重试也无法自愈）；
     // 写库 + reload 让 boot 重读（测试写入最终由 teardown 快照还原兜底）
@@ -110,9 +109,9 @@ test.describe('Phase 1 App Shell E2E', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
 
-    // 7 组导航可见（外观/语言/快捷键/HTTP/备份/开发者/关于）；
-    // 已删的编辑器 / 同步组与其「快照」关键词不再可达
-    for (const name of ['外观', '语言', '快捷键', 'HTTP', '备份', '开发者', '关于']) {
+    // 6 组导航可见（通用/快捷键/HTTP/备份/开发者/关于）；
+    // 已并入通用组的外观 / 语言不再单列，已删的编辑器 / 同步组与其「快照」关键词不再可达
+    for (const name of ['通用', '快捷键', 'HTTP', '备份', '开发者', '关于']) {
       await expect(dialog.getByRole('button', { name: new RegExp(name) })).toBeVisible()
     }
 
@@ -124,7 +123,7 @@ test.describe('Phase 1 App Shell E2E', () => {
     // 搜索过滤：命中「诊断」仅开发者组可见
     await page.getByRole('searchbox', { name: '搜索设置…' }).fill('诊断')
     await expect(dialog.getByRole('button', { name: /开发者/ })).toBeVisible()
-    await expect(dialog.getByRole('button', { name: /外观/ })).toBeHidden()
+    await expect(dialog.getByRole('button', { name: /通用/ })).toBeHidden()
 
     // Esc 关闭后焦点归还，工作区恢复可交互
     await page.keyboard.press('Escape')

@@ -19,7 +19,7 @@ export const variables = {
     loadFailedTitle: 'Failed to load variable categories',
     loadFailedRetry: 'Retry',
     emptyTitle: 'No variable categories',
-    emptyDescription: 'Create a category to group environment variables and switch them as a set',
+    emptyDescription: 'Create a category to group variables and switch them as a set',
     /** Chevron tooltip on category rows (chevron is the only expand/collapse hit zone) */
     expand: 'Expand',
     collapse: 'Collapse',
@@ -39,7 +39,7 @@ export const variables = {
   // New category dialog
   newCategoryDialog: {
     title: 'New variable category',
-    description: 'A category is a set of environment variables switched together',
+    description: 'A category is a set of variables switched together',
     nameLabel: 'Category name',
     namePlaceholder: 'Enter category name…',
     globalLabel: 'Global category',

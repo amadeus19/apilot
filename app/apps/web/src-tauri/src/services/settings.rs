@@ -104,6 +104,13 @@ const EXACT_KEYS: &[&str] = &[
     // 快照窗位置 / 尺寸 / 置顶记忆（上次几何态整体快照；写入由前端在
     // onMoved / onResized / 置顶切换时经 set_setting 落库，建窗时读取）
     RESPONSE_SNAPSHOT_WINDOW_KEY,
+    // 同步向导「并行拉取」勾选记忆（值 `{ "enabled": bool, "concurrency": number }`）：
+    // 纯前端读取的全局偏好，无旁路生效动作；值校验在前端 zod，Rust 只认键名
+    "syncParallelFetch",
+    // 批量导入「入口页地址」全局候选清单（值 `{ "items": [string] }`）：用户
+    // 在导入弹窗下拉内逐条维护的纯偏好数据，无旁路生效动作；有界与值校验
+    // 在前端 zod，Rust 只认键名
+    "importEntryUrlCandidates",
 ];
 
 /// 预留组前缀：`http.*`（写权限先放行，具体键语义由后续阶段定义）。
@@ -813,5 +820,111 @@ mod tests {
         assert_eq!(cache.get(RESPONSE_SNAPSHOT_WINDOW_KEY).unwrap(), json!(null));
         // 纯记忆键：无旁路生效动作
         assert!(host.log_levels().is_empty() && host.http_values().is_empty());
+    }
+
+    // —— syncParallelFetch 键（同步向导「并行拉取」勾选记忆）——
+
+    #[tokio::test]
+    async fn sync_parallel_fetch_key_is_writable_and_single_key_readable() {
+        let pool = memory_pool().await;
+        let cache = SettingsCache::default();
+        let host = RecordingHost::default();
+        // 白名单放行（未登记的键写入会被 SETTINGS_UNKNOWN_KEY 拒绝）
+        set(
+            &host,
+            &pool,
+            &cache,
+            "syncParallelFetch",
+            json!({"enabled": true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            cache.get("syncParallelFetch").unwrap(),
+            json!({"enabled": true})
+        );
+        // 覆盖写（取消勾选）同样放行；重启模拟：全新缓存从库中恢复最新值
+        set(
+            &host,
+            &pool,
+            &cache,
+            "syncParallelFetch",
+            json!({"enabled": false}),
+        )
+        .await
+        .unwrap();
+        let fresh = SettingsCache::default();
+        load_all(&pool, &fresh).await.unwrap();
+        assert_eq!(
+            fresh.get("syncParallelFetch").unwrap(),
+            json!({"enabled": false})
+        );
+        // 纯偏好键：落库即终态，不触发任何旁路生效动作
+        assert!(
+            host.log_levels().is_empty()
+                && host.dev_modes().is_empty()
+                && host.http_values().is_empty()
+        );
+    }
+
+    // —— importEntryUrlCandidates 键（批量导入「入口页地址」候选清单）——
+
+    #[tokio::test]
+    async fn import_entry_url_candidates_key_is_writable_and_single_key_readable() {
+        let pool = memory_pool().await;
+        let cache = SettingsCache::default();
+        let host = RecordingHost::default();
+        // 白名单放行（未登记的键写入会被 SETTINGS_UNKNOWN_KEY 拒绝）
+        set(
+            &host,
+            &pool,
+            &cache,
+            "importEntryUrlCandidates",
+            json!({"items": ["/swagger/index.html"]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            cache.get("importEntryUrlCandidates").unwrap(),
+            json!({"items": ["/swagger/index.html"]})
+        );
+        // 覆盖写（追加一条）同样放行；重启模拟：全新缓存从库中恢复最新值
+        set(
+            &host,
+            &pool,
+            &cache,
+            "importEntryUrlCandidates",
+            json!({"items": ["/swagger/index.html", "https://host/swagger"]}),
+        )
+        .await
+        .unwrap();
+        let fresh = SettingsCache::default();
+        load_all(&pool, &fresh).await.unwrap();
+        assert_eq!(
+            fresh.get("importEntryUrlCandidates").unwrap(),
+            json!({"items": ["/swagger/index.html", "https://host/swagger"]})
+        );
+        // 纯偏好键：落库即终态，不触发任何旁路生效动作
+        assert!(
+            host.log_levels().is_empty()
+                && host.dev_modes().is_empty()
+                && host.http_values().is_empty()
+        );
+    }
+
+    /// 防漂移：前端 settings-schema 的 `SETTING_VALUE_MAX_BYTES` 与本侧
+    /// `MAX_SETTING_VALUE_BYTES` 同值——前端写前拦截与 Rust 写入拒绝共用
+    /// 同一条字节界线，整键超限写入两侧行为一致。
+    #[test]
+    fn frontend_settings_schema_pins_setting_value_max_bytes() {
+        let schema = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../src/lib/settings-schema.ts"
+        ));
+        let expected = format!("SETTING_VALUE_MAX_BYTES = {}", MAX_SETTING_VALUE_BYTES);
+        assert!(
+            schema.contains(&expected),
+            "前端 settings-schema 应声明 SETTING_VALUE_MAX_BYTES = {expected}（与 MAX_SETTING_VALUE_BYTES 同值）"
+        );
     }
 }

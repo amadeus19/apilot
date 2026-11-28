@@ -174,6 +174,18 @@ describe('data-editor：规则区形态与批量编辑', () => {
     expect(screen.queryByTestId('workflow-extract-rule-add')).not.toBeInTheDocument()
   })
 
+  it('批量文本域限宽：flex 包裹层可收缩、固有宽度贡献封顶（不撑破节点卡片）', () => {
+    renderEditor(extractConfig({ rules: [{ path: '$.token', name: 'token' }] }))
+    fireEvent.click(screen.getByTestId('workflow-extract-bulk-edit'))
+    const textarea = screen.getByTestId('workflow-extract-bulk-textarea')
+    // 文本域固有宽度（field-sizing: content）封顶，超宽行在框内换行
+    expect(textarea).toHaveClass('max-w-full')
+    expect(textarea).toHaveClass('max-h-48')
+    expect(textarea).toHaveClass('overflow-y-auto')
+    // 文本域的 flex 包裹层可收缩
+    expect(textarea.parentElement).toHaveClass('min-w-0')
+  })
+
   it('批量编辑应用：同名产物仅更新路径、新行缀尾、未提及行保留（空名行不进基线）', () => {
     const onUpdate = vi.fn()
     renderEditor(

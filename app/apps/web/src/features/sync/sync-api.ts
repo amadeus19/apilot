@@ -13,6 +13,8 @@ export interface ApplyOutcomeDto {
   changed: number
   removed: number
   unchanged: number
+  /** 本次应用中被删除接口的稳定键清单（只含实际删除的键；前端据此联动关闭对应标签页） */
+  removedKeys: string[]
 }
 
 /** 拉取产物：待应用拉取元信息（定义面不跨 IPC，diff/apply 从暂存与

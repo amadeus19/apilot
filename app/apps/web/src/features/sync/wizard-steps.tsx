@@ -3,8 +3,10 @@
  *
  * 拉取段进入即暂停：逐服务卡片勾选（含可达芯片；
  * 无文档地址服务不可选），勾选后「开始同步 · N 服务」；未勾选服务本次
- * 跳过、不读不写。拉取为串联编排（store.startSync）：运行段顶部活动面板
- * 呈现当前拉取中的服务与总进度（已落定 n / m），一服务失败不影响后续。
+ * 跳过、不读不写。拉取调度在 store.startSync：默认串联，设置 › 通用
+ * 「同步」小节开启「并行拉取」后有界并行（并发数同在该处设置）。运行段
+ * 顶部活动面板呈现进行中的服务与总进度（已落定 n / m）——至多一个进行
+ * 中时标题即该服务，多个同时在途时逐行列出；一服务失败不影响后续。
  * 完成段呈现跨服务应用摘要与合并承诺计数。
  */
 
@@ -176,10 +178,13 @@ export function RunningStep() {
   const services = useSyncServiceOptions()
 
   const entries = Object.entries(runs)
-  // 串联编排下至多一个进行中服务（fetching / diffing）
-  const activeEntry = entries.find(
+  // 进行中的服务（fetching / diffing）：串行编排下至多一个，并行编排下每个
+  // 占用并发名额的服务各占一项
+  const activeEntries = entries.filter(
     ([, run]) => run.status === 'fetching' || run.status === 'diffing',
   )
+  // 恰有一个进行中（串行编排的常态）：活动面板以它为标题
+  const single = activeEntries.length === 1 ? activeEntries[0] : undefined
   const settledCount = entries.filter(
     ([, run]) => run.status === 'ok' || run.status === 'skipped',
   ).length
@@ -187,24 +192,47 @@ export function RunningStep() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-3" data-testid="wizard-running">
-        {activeEntry && (
+        {activeEntries.length > 0 && (
           <div className="mb-3 flex items-center gap-3 rounded-md border bg-muted/30 p-3">
             <Loader2Icon aria-hidden className="size-4 shrink-0 animate-spin text-primary" />
             <div className="min-w-0 flex-1">
-              <p className="text-[13px] leading-tight">
-                {t('sync.wizard.runActivity', {
-                  name: services.find((s) => s.id === activeEntry[0])?.name ?? activeEntry[0],
-                })}
-              </p>
-              <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
-                {services.find((s) => s.id === activeEntry[0])?.docUrl ?? activeEntry[0]}
-                {activeEntry[1].startedAt !== undefined && (
-                  <span>
-                    {' · '}
-                    {t('sync.wizard.runElapsed')} <Elapsed since={activeEntry[1].startedAt} />
-                  </span>
-                )}
-              </p>
+              {single !== undefined ? (
+                <>
+                  <p className="text-[13px] leading-tight">
+                    {t('sync.wizard.runActivity', {
+                      name: services.find((s) => s.id === single[0])?.name ?? single[0],
+                    })}
+                  </p>
+                  <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+                    {services.find((s) => s.id === single[0])?.docUrl ?? single[0]}
+                    {single[1].startedAt !== undefined && (
+                      <span>
+                        {' · '}
+                        {t('sync.wizard.runElapsed')} <Elapsed since={single[1].startedAt} />
+                      </span>
+                    )}
+                  </p>
+                </>
+              ) : (
+                // 多个同时在途（并行编排）：标题给在途计数，逐行列出各服务的
+                // 名称、地址与已用时——每个在途服务各自的读秒
+                <>
+                  <p className="text-[13px] leading-tight">
+                    {t('sync.wizard.runActivityParallel', { count: activeEntries.length })}
+                  </p>
+                  {activeEntries.map(([serviceId, run]) => {
+                    const service = services.find((s) => s.id === serviceId)
+                    return (
+                      <ActivityRow
+                        key={serviceId}
+                        name={service?.name ?? serviceId}
+                        docUrl={service?.docUrl ?? serviceId}
+                        startedAt={run.startedAt}
+                      />
+                    )
+                  })}
+                </>
+              )}
               <span className="mt-2 block h-1 overflow-hidden rounded-full bg-border">
                 <span
                   className="block h-full rounded-full bg-primary"
@@ -289,6 +317,31 @@ function Elapsed({ since }: { since: number }) {
     return () => window.clearInterval(timer)
   }, [])
   return <span className="tabular-nums">{formatDuration(now - since)}</span>
+}
+
+/** 活动面板的在途服务行（多个服务同时在途时每服务一行）：名称与已用时
+ *  固定可见，只有中间的地址吃剩余宽度并截断——长地址不会把读秒挤掉 */
+function ActivityRow({
+  name,
+  docUrl,
+  startedAt,
+}: {
+  name: string
+  docUrl: string
+  startedAt?: number
+}) {
+  const { t } = useI18n()
+  return (
+    <p className="mt-1 flex min-w-0 items-baseline gap-2 font-mono text-[11px] text-muted-foreground">
+      <span className="max-w-[45%] shrink-0 truncate">{name}</span>
+      <span className="min-w-0 flex-1 truncate">{docUrl}</span>
+      {startedAt !== undefined && (
+        <span className="shrink-0 tabular-nums">
+          {t('sync.wizard.runElapsed')} <Elapsed since={startedAt} />
+        </span>
+      )}
+    </p>
+  )
 }
 
 function RunIcon({

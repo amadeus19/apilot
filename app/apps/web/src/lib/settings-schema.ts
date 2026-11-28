@@ -56,6 +56,37 @@ export type UpdateSourceSetting = {
 export type AutoCheckUpdatesSetting = { enabled: boolean }
 /** settings 键 `closeBehavior`：主窗口关闭按钮行为（弹窗询问的记住动作也落此键） */
 export type CloseBehaviorSetting = { action: CloseBehaviorAction }
+/** settings 键 `syncParallelFetch`：同步向导「并行拉取」偏好记忆（开＝多个
+ *  服务的文档拉取并行进行，同一时刻至多 concurrency 个、其余排队；全局偏好，
+ *  不随工作空间切换） */
+export type SyncParallelFetchSetting = { enabled: boolean; concurrency: number }
+/** 并行拉取并发数的有界档位（整数 1–8；界面分段与 store 写前校验同口径，
+ *  库内越界经 schema 整键判脏回默认） */
+export const SYNC_PARALLEL_FETCH_MIN_CONCURRENCY = 1
+export const SYNC_PARALLEL_FETCH_MAX_CONCURRENCY = 8
+/** 并行拉取并发数默认档（库内缺字段合并回此值） */
+export const SYNC_PARALLEL_FETCH_DEFAULT_CONCURRENCY = 4
+/** settings 键 `importEntryUrlCandidates`：批量导入「入口页地址」的全局候选
+ *  清单（完全由用户在下拉内逐条维护；全局生效不随工作空间，重启保持）。
+ *  有界：至多 32 条、每条非空且不超过 2048 字符 */
+export type ImportEntryUrlCandidatesSetting = { items: string[] }
+/** 入口页地址候选的条数上限（界面层写前拦截；库内越界按脏值整体回退默认） */
+export const IMPORT_ENTRY_URL_CANDIDATES_MAX_COUNT = 32
+/** 入口页地址候选的单条长度上限（界面层 maxLength 物理拦截；库内越界判脏） */
+export const IMPORT_ENTRY_URL_CANDIDATES_MAX_LENGTH = 2048
+/** settings 单键 value 序列化后的字节数上限，与 Rust 侧
+ * `MAX_SETTING_VALUE_BYTES` 同值（Rust 侧对账测试钉住）：超限写入会被
+ * 拒绝（SETTINGS_VALUE_TOO_LARGE），故大值键的写入口在写前按此拦截 */
+export const SETTING_VALUE_MAX_BYTES = 4096
+
+/**
+ * 入口页地址候选整键的字节数（按落库序列化形态 `{"items":[…]}` 的 UTF-8
+ * 字节计）：条数与单条长度之外的第二道界线——32 条长候选的整键体积仍可能
+ * 顶到单键字节上限，须在写入口按此拦截。
+ */
+export function importEntryUrlCandidatesByteSize(items: readonly string[]): number {
+  return new TextEncoder().encode(JSON.stringify({ items })).length
+}
 /** settings 键 `shell.leftPanelWidth`：左栏宽度持久化（px；null = 未定制） */
 export type ShellLeftPanelWidthSetting = { width: number | null }
 /** settings 键 `keybindings`：命令键位覆盖表（仅存覆盖项；null = 显式清空） */
@@ -128,6 +159,28 @@ const closeBehaviorSettingSchema: z.ZodType<Partial<CloseBehaviorSetting>> = z.o
   action: z.enum(CLOSE_BEHAVIOR_ACTIONS).optional(),
 })
 
+// 并发数有界约束（整数 1–8）直接进 schema：库内越界（非整数 / 低于下界 /
+// 高于上界）safeParse 失败，经 parseOne 整键判脏回默认并登记
+const syncParallelFetchSettingSchema: z.ZodType<Partial<SyncParallelFetchSetting>> = z.object({
+  enabled: z.boolean().optional(),
+  concurrency: z
+    .number()
+    .int()
+    .min(SYNC_PARALLEL_FETCH_MIN_CONCURRENCY)
+    .max(SYNC_PARALLEL_FETCH_MAX_CONCURRENCY)
+    .optional(),
+})
+
+// 候选有界约束（条数 / 单条长度）直接进 schema：库内越界（数组超长、元素
+// 空串或超限）safeParse 失败，经 parseOne 整体判脏回退默认并登记
+const importEntryUrlCandidatesSettingSchema: z.ZodType<Partial<ImportEntryUrlCandidatesSetting>> =
+  z.object({
+    items: z
+      .array(z.string().min(1).max(IMPORT_ENTRY_URL_CANDIDATES_MAX_LENGTH))
+      .max(IMPORT_ENTRY_URL_CANDIDATES_MAX_COUNT)
+      .optional(),
+  })
+
 const shellLeftPanelWidthSettingSchema: z.ZodType<Partial<ShellLeftPanelWidthSetting>> = z.object({
   width: z.number().int().min(0).max(8192).nullable().optional(),
 })
@@ -175,9 +228,15 @@ export const SETTINGS_DEFAULTS = {
   devMode: { enabled: false },
   logLevel: { level: 'info' },
   logDir: { path: null },
-  updateSource: { kind: 'folder', path: null, baseUrl: null, mirrorPrefix: '' },
+  // 首装默认云服务源（baseUrl null = 内置默认仓库地址）：存量已落库值不受
+  // 此处影响（缺失键才回默认，解析不重写存量）
+  updateSource: { kind: 'cloud', path: null, baseUrl: null, mirrorPrefix: '' },
   autoCheckUpdates: { enabled: true },
   closeBehavior: { action: 'ask' },
+  syncParallelFetch: { enabled: false, concurrency: SYNC_PARALLEL_FETCH_DEFAULT_CONCURRENCY },
+  // items 须保持可变数组（ParsedSettings 契约为 string[]；as const 会把
+  // 字面量空数组钉成 readonly）
+  importEntryUrlCandidates: { items: [] as string[] },
   shell: { width: null },
   keybindings: {},
   workflowPins: {},
@@ -199,6 +258,8 @@ export type ParsedSettings = {
   updateSource: UpdateSourceSetting
   autoCheckUpdates: AutoCheckUpdatesSetting
   closeBehavior: CloseBehaviorSetting
+  syncParallelFetch: SyncParallelFetchSetting
+  importEntryUrlCandidates: ImportEntryUrlCandidatesSetting
   shell: ShellLeftPanelWidthSetting
   keybindings: KeybindingsOverrides
   workflowPins: WorkflowPinsSetting
@@ -334,6 +395,20 @@ export function parseSettings(raw: Record<string, unknown> | null | undefined): 
       raw.closeBehavior,
       'closeBehavior',
       SETTINGS_DEFAULTS.closeBehavior,
+      invalidKeys,
+    ),
+    syncParallelFetch: parseOne(
+      syncParallelFetchSettingSchema,
+      raw.syncParallelFetch,
+      'syncParallelFetch',
+      SETTINGS_DEFAULTS.syncParallelFetch,
+      invalidKeys,
+    ),
+    importEntryUrlCandidates: parseOne(
+      importEntryUrlCandidatesSettingSchema,
+      raw.importEntryUrlCandidates,
+      'importEntryUrlCandidates',
+      SETTINGS_DEFAULTS.importEntryUrlCandidates,
       invalidKeys,
     ),
     shell: parseOne(

@@ -8,6 +8,7 @@ import {
 import { reportError } from './error-center'
 import { translate } from '@/i18n/core'
 import { toast } from '@workspace/ui/components'
+import { useAppStore } from '@/stores/app.store'
 import { selectResolvedLocale, useSettingsStore } from '@/stores/settings.store'
 import { useUpdatePromptStore } from '@/stores/update-prompt.store'
 
@@ -23,27 +24,53 @@ import { useUpdatePromptStore } from '@/stores/update-prompt.store'
 /** 延迟时长：boot 渲染完成后等 UI（Toaster 宿主等）就绪再扫场检查 */
 const AUTO_CHECK_DELAY_MS = 3000
 
+/** 带下载动作与更新说明的启动提示停留 10 秒；其余 toast 沿用全局默认 */
+const STARTUP_UPDATE_HINT_DURATION_MS = 10_000
+
 function t(key: Parameters<typeof translate>[1], params?: Record<string, string | number>): string {
   return translate(selectResolvedLocale(useSettingsStore.getState()), key, params)
 }
 
 /** 检查结果反馈（全状态文案）：流程状态机与自动检查共用。
  * 发现新版的去向按当前更新源类型分叉：folder 源由用户到源目录获取，
- * cloud 源由应用直接从仓库下载安装，文案随之区分。 */
-export function presentCheckToast(result: CheckUpdatesResult): void {
+ * cloud 源由应用直接从仓库下载安装，文案随之区分。`downloadAction` ＝
+ * 提示带「下载」短动作（自动检查发现新版时的入口）：点击打开设置关于页
+ * 并开始同一下载；手动检查发现新版已自动开始下载，不重复给动作。 */
+export function presentCheckToast(
+  result: CheckUpdatesResult,
+  options?: { downloadAction?: boolean },
+): void {
   const cloudSource = useSettingsStore.getState().updateSource.kind === 'cloud'
   switch (result.status) {
-    case 'newer_available':
-      // 无说明时不传选项（toast 调用形态保持单一）
-      toast.info(
-        t(cloudSource ? 'settings.checkUpdateAvailableCloud' : 'settings.checkUpdateAvailable', {
-          version: result.latestVersion ?? '',
-        }),
-        {
-          description: result.notes ?? undefined,
-        },
+    case 'newer_available': {
+      const message = t(
+        cloudSource ? 'settings.checkUpdateAvailableCloud' : 'settings.checkUpdateAvailable',
+        { version: result.latestVersion ?? '' },
       )
+      if (options?.downloadAction) {
+        toast.info(message, {
+          description: result.notes ?? undefined,
+          duration: STARTUP_UPDATE_HINT_DURATION_MS,
+          action: {
+            label: t('settings.updateDownloadAction'),
+            onClick: () => {
+              // 跳到关于页并开始同一下载（流程 store 为模块级单例，
+              // 重复触发有在途区间保护；引用在回调内取，避免模块初始化环）
+              useAppStore.getState().setSettingsOpen(true, 'about')
+              void import('@/features/update/use-update-flow').then(({ useUpdateFlow }) => {
+                void useUpdateFlow.getState().startDownload(result.latestVersion ?? undefined)
+              })
+            },
+          },
+        })
+        break
+      }
+      // 无说明时不传选项（toast 调用形态保持单一）
+      toast.info(message, {
+        description: result.notes ?? undefined,
+      })
       break
+    }
     case 'downgrade_available':
       // 回滚是用户主动发起的关注点，自动检查静默（不弹），只影响手动检查反馈
       toast.info(
@@ -74,12 +101,13 @@ export function presentDownloadVerified(version: string): void {
 }
 
 /** 自动检查（开关闸门）：关闭即不检查；检查失败静默（不打扰启动），
- * 仅 newer_available 弹提示。boot 扫场无就绪包时回落复用。 */
+ * 仅 newer_available 弹提示（带「下载」动作，点击进关于页开始同一下载）。
+ * boot 扫场无就绪包时回落复用。 */
 function runAutoCheckUpdates(): void {
   if (!useSettingsStore.getState().autoCheckUpdates.enabled) return
   void checkUpdates()
     .then((result) => {
-      if (result.status === 'newer_available') presentCheckToast(result)
+      if (result.status === 'newer_available') presentCheckToast(result, { downloadAction: true })
     })
     .catch(() => {
       // 自动检查静默失败：更新源不可达 / 清单异常不构成启动期打扰
@@ -104,8 +132,14 @@ export function scheduleStartupUpdateSweep(): void {
       if (staged?.installFailed) {
         toast.error(t('settings.updateInstallFailed', { version: staged.installFailed.version }))
       }
-      if (staged?.ready) {
-        useUpdatePromptStore.getState().show(staged.ready)
+      const ready = staged?.ready
+      if (ready) {
+        // 跨启动的就绪包与流程状态机对齐（弹窗请求仍由扫场发出）：
+        // 用户点「稍后」后关于页即有等待重启横幅可重开弹窗
+        void import('@/features/update/use-update-flow').then(({ useUpdateFlow }) => {
+          useUpdateFlow.getState().markReady(ready.version)
+        })
+        useUpdatePromptStore.getState().show(ready)
         return
       }
       if (staged?.finished) {

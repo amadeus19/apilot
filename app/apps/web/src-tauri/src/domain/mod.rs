@@ -6,6 +6,7 @@
 
 pub mod category;
 pub mod clock;
+pub mod content;
 pub mod endpoint;
 pub mod json_path;
 pub mod permission;

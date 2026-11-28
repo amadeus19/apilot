@@ -11,23 +11,30 @@
 //!
 //! 阻塞语义：UNC 在 SMB 不可达时 `fs` 操作会阻塞数秒以上，全部文件访问放
 //! `spawn_blocking` 并按 `UPDATE_SOURCE_CHECK_TIMEOUT_MS` 超时兜底（超时 =
-//! 不可达，不卡 Command）；注意 blocking 任务本身不可取消，超时后最长会
-//! 占用一个 blocking 线程至 SMB 自然超时（池有界，可接受）。检查是单次
-//! 只读动作，不持有任何资源。
+//! 不可达，不卡 Command）；超时后 blocking 任务最长会占用一个线程至 SMB
+//! 自然超时（池有界，可接受）。检查是单次只读动作，不持有任何资源。
+//!
+//! 下载链路的进度与取消（资源四问）：下载任务由命令层经 TaskRegistry 登记
+//! （键 `update:download`）、以 CancellationToken 贯穿——云端连接与流式读取
+//! 的每个 await 点取消即退出，folder 源在进入校验前同步检查一次；进度经
+//! 事件出口闭包推送 `update://download-progress`（连接 / 下载 / 校验三段，
+//! 下载段限频，见 [`DownloadProgressStage`]）。下载全程内存缓冲，取消即
+//! 丢弃缓冲，无磁盘残片（`.part` 只在「校验通过后写出」到「改名」间存在，
+//! 改名失败即删、boot 扫场兜底清陈旧）。
 //!
 //! 云端请求的资源归属（四问）：请求对象（Client / Response）为函数局部
 //! 值，即用即弃——每次检查 / 下载调用现建现用，函数返回即随栈帧释放，
 //! 无长期句柄、不缓存连接与 release-assets 签名 URL（签名 URL 约 1 小时
 //! 过期，缓存必错）；请求期间不持有任何跨 `await` 的资源锁，失败路径
-//! （超时 / 重试 / 校验拒绝）仅丢弃局部缓冲，`.part` 中态残留由 boot 扫场
-//! 清理（与 folder 同一规则）。用户侧取消沿用 folder 语义：单发请求由
-//! HTTP 层超时兜底，前端丢弃 Promise 即不再等待结果。
+//! （超时 / 重试 / 校验拒绝 / 取消）仅丢弃局部缓冲，`.part` 中态残留由
+//! boot 扫场清理（与 folder 同一规则）。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
 
 use crate::constants::{
     MAX_MANIFEST_BYTES, MAX_UPDATE_FILE_BYTES, UPDATE_CLOUD_CONNECT_TIMEOUT_MS,
@@ -36,6 +43,7 @@ use crate::constants::{
     UPDATE_CLOUD_RETRY_BASE_DELAY_MS, UPDATE_SOURCE_CHECK_TIMEOUT_MS,
 };
 use crate::error::AppError;
+use crate::services::send::SseEventSink;
 
 /// 更新签名公钥（minisign 公钥文件两行格式，`PublicKey::decode` 按此解析）。
 /// 来源：`~/.tauri/apilot-release.key.pub`（fingerprint 72717A9A59890552）的
@@ -382,6 +390,55 @@ async fn check_cloud_source(
 
 // —— 下载 + 校验 + 安装（两段式：download_update 校验落盘 → install_update 启动安装器）——
 
+/// 下载进度三段（`update://download-progress` 的 `stage` 字段，序列化为
+/// 小写字符串）：
+/// - Connecting：资产连接发起前（一次，received 恒 0）；
+/// - Downloading：流式接收中（限频发射），收尾必发一次 `received == total`；
+/// - Verifying：字节已收齐、进入校验与准备。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DownloadProgressStage {
+    Connecting,
+    Downloading,
+    Verifying,
+}
+
+/// 下载进度事件载荷。`total` 恒为清单声明的平台包大小（不含探测猜测值）。
+#[derive(Debug, Clone, Serialize)]
+pub struct DownloadProgress {
+    pub stage: DownloadProgressStage,
+    pub received: u64,
+    pub total: u64,
+}
+
+/// Downloading 事件最小发射间隔（时间驱动限频）；收尾一发 received == total
+/// 不受限频约束。
+const DOWNLOAD_PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+
+/// 经事件出口推送下载进度（headless / 测试出口缺省 None 静默；出口由
+/// commands 层装配注入，服务层不触 Tauri）。
+fn emit_download_progress(
+    sink: Option<&SseEventSink>,
+    stage: DownloadProgressStage,
+    received: u64,
+    total: u64,
+) {
+    if let Some(sink) = sink
+        && let Ok(value) = serde_json::to_value(DownloadProgress {
+            stage,
+            received,
+            total,
+        })
+    {
+        sink("update://download-progress", &value);
+    }
+}
+
+/// 用户取消的统一失败形态：命令以 `CANCELLED` 失败返回，缓冲即弃、不落盘。
+fn cancelled() -> AppError {
+    AppError::new(crate::error::codes::CANCELLED, "update download cancelled")
+}
+
 /// 安装准备结果（校验全过后就绪的暂存包信息，camelCase 对齐前端 DTO 约定）。
 /// IPC 只传版本号——路径由 Rust 侧 [`StagedUpdate`] 从版本号重构，不越过
 /// IPC 边界（类型即防线）。
@@ -406,15 +463,26 @@ pub(crate) enum UpdateSourceConfig {
     },
 }
 
-/// settings JSON → 更新源配置（None = 未配置 / 形态不识别，调用方按
+/// settings JSON → 更新源配置（kind 不识别的脏值 = None，调用方按
 /// not_configured 引导，不猜不救）。
+///
+/// 两条「落不到具体源」的分支语义分叉：**键整体缺失**（新库首启动）回退
+/// 默认云端源——首装默认云服务，自动检查直接生效，不等用户进设置保存；
+/// **键存在但形态不识别**（未知 kind 等脏值）维持 None——脏值不被静默
+/// 修正，按未配置引导用户进设置检查。
 ///
 /// 兼容规则：`kind` 缺失按 folder 处理——旧数据 `{type:"local"|"network",
 /// path}` 直接落 folder；旧 `type:"cloud"` 数据 path 必空，随 folder 解析
 /// 自然落未配置（与旧版「cloud 未对接按未配置」行为一致）。cloud 的
 /// `baseUrl` / `mirrorPrefix` 缺失或空白回落契约默认值（默认地址 / 直连）。
 fn parse_update_source(value: Option<&serde_json::Value>) -> Option<UpdateSourceConfig> {
-    let v = value?;
+    let Some(v) = value else {
+        // 键缺失 = 新库首启动：默认云端源（默认仓库地址 + 直连）
+        return Some(UpdateSourceConfig::Cloud {
+            base_url: DEFAULT_CLOUD_BASE_URL.to_owned(),
+            mirror_prefix: String::new(),
+        });
+    };
     let kind = v
         .get("kind")
         .and_then(|k| k.as_str())
@@ -456,8 +524,14 @@ fn parse_update_source(value: Option<&serde_json::Value>) -> Option<UpdateSource
 
 /// 下载并校验更新包（folder，blocking 内执行）：读源文件进内存 → 交共用
 /// 校验落盘段。folder 与 cloud 只在字节来源分叉（文件系统 vs HTTPS 流），
-/// 校验与落盘走同一条路（[`verify_and_stage`]）。
-fn download_and_verify_blocking(source_root: &Path) -> Result<StagedUpdateInfo, AppError> {
+/// 校验与落盘走同一条路（[`verify_and_stage`]）。folder 无连接与流式下载
+/// 段，进度只发 Verifying；取消在进入校验前同步检查一次（blocking 读期间
+/// 的取消由外层 select 放行命令，此处兜底丢弃缓冲、不落盘）。
+fn download_and_verify_blocking(
+    source_root: &Path,
+    sink: Option<&SseEventSink>,
+    token: &CancellationToken,
+) -> Result<StagedUpdateInfo, AppError> {
     let manifest =
         read_manifest_blocking(source_root.to_path_buf()).map_err(manifest_download_error)?;
     let platform = select_platform(&manifest).map_err(manifest_download_error)?;
@@ -472,6 +546,15 @@ fn download_and_verify_blocking(source_root: &Path) -> Result<StagedUpdateInfo, 
             ),
         )
     })?;
+    if token.is_cancelled() {
+        return Err(cancelled());
+    }
+    emit_download_progress(
+        sink,
+        DownloadProgressStage::Verifying,
+        bytes.len() as u64,
+        platform.size,
+    );
     verify_and_stage(&manifest.version, platform, &bytes)
 }
 
@@ -874,11 +957,17 @@ async fn fetch_cloud_manifest(
 }
 
 /// 资产字节收集（内存缓冲有界）：Content-Length 预检 + 逐 chunk 累计护栏，
-/// 超限即中断不再收数；读停滞由 client read_timeout 兜底。最终尺寸与内容
-/// 完整性由 [`verify_and_stage`] 按清单 size + sha256 硬校验兜底。
+/// 超限即中断不再收数；读停滞由 client read_timeout 兜底。取消贯穿每个
+/// chunk 等待点（select 竞速，取消即丢弃缓冲断开连接）。Downloading 事件
+/// 按 `DOWNLOAD_PROGRESS_INTERVAL` 限频发射（收齐即满的中间态不发，留给
+/// 收尾一发 received == total）。最终尺寸与内容完整性由 [`verify_and_stage`]
+/// 按清单 size + sha256 硬校验兜底。
 async fn collect_asset_bytes(
     resp: reqwest::Response,
     max_bytes: u64,
+    total: u64,
+    sink: Option<&SseEventSink>,
+    token: &CancellationToken,
 ) -> Result<Vec<u8>, AppError> {
     if let Some(len) = resp.content_length() {
         if len > max_bytes {
@@ -888,16 +977,22 @@ async fn collect_asset_bytes(
             ));
         }
     }
-    use futures_util::StreamExt;
-    let mut stream = resp.bytes_stream();
+    let mut resp = resp;
     let mut bytes: Vec<u8> = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|err| {
-            AppError::new(
-                crate::error::codes::UPDATE_PACKAGE_UNREADABLE,
-                format!("asset download interrupted: {err}"),
-            )
-        })?;
+    let mut last_emit: Option<Instant> = None;
+    loop {
+        let chunk = tokio::select! {
+            chunk = resp.chunk() => chunk.map_err(|err| {
+                AppError::new(
+                    crate::error::codes::UPDATE_PACKAGE_UNREADABLE,
+                    format!("asset download interrupted: {err}"),
+                )
+            })?,
+            _ = token.cancelled() => return Err(cancelled()),
+        };
+        let Some(chunk) = chunk else {
+            break;
+        };
         if bytes.len() as u64 + chunk.len() as u64 > max_bytes {
             return Err(AppError::new(
                 crate::error::codes::UPDATE_CHECKSUM_MISMATCH,
@@ -905,7 +1000,27 @@ async fn collect_asset_bytes(
             ));
         }
         bytes.extend_from_slice(&chunk);
+        // 未收满的中间态按限频发射；已收齐的留给收尾一发（received == total）
+        if (bytes.len() as u64) < total {
+            let now = Instant::now();
+            if last_emit.is_none_or(|t| now.duration_since(t) >= DOWNLOAD_PROGRESS_INTERVAL) {
+                emit_download_progress(
+                    sink,
+                    DownloadProgressStage::Downloading,
+                    bytes.len() as u64,
+                    total,
+                );
+                last_emit = Some(now);
+            }
+        }
     }
+    // 收尾一发（不受限频）：字节已收齐的确定态
+    emit_download_progress(
+        sink,
+        DownloadProgressStage::Downloading,
+        bytes.len() as u64,
+        total,
+    );
     Ok(bytes)
 }
 
@@ -914,16 +1029,27 @@ async fn collect_asset_bytes(
 /// `.part` → 原子 rename）。清单与资产每次调用现拉（不缓存 latest 解析
 /// 结果与签名 URL），按「已取得的清单」整套执行——两请求间发新版时本套
 /// tag+sha256 校验天然自洽，无竞态处理需求。
+///
+/// 进度与取消：清单拉取与资产连接两个 await 段都以 select 与取消信号竞速
+/// （落选分支随 drop 关闭连接，重试循环一并终止）；选完平台发一次
+/// Connecting（received 恒 0），Downloading 限频发射见 [`collect_asset_bytes`]，
+/// Verifying 在字节收齐、进入校验与准备前发出（校验亚秒级，不设取消点）。
 async fn download_cloud_update(
     base_url: &str,
     mirror_prefix: &str,
     policy: &CloudHttpPolicy,
+    sink: Option<&SseEventSink>,
+    token: &CancellationToken,
 ) -> Result<StagedUpdateInfo, AppError> {
-    let manifest =
-        fetch_cloud_manifest(base_url, mirror_prefix, policy)
-            .await
-            .map_err(cloud_manifest_download_error)?;
+    let manifest = tokio::select! {
+        manifest = fetch_cloud_manifest(base_url, mirror_prefix, policy) => {
+            manifest.map_err(cloud_manifest_download_error)?
+        }
+        _ = token.cancelled() => return Err(cancelled()),
+    };
     let platform = select_platform(&manifest).map_err(manifest_download_error)?;
+    // Connecting 一次：资产连接发起前发出，total 已从清单取得
+    emit_download_progress(sink, DownloadProgressStage::Connecting, 0, platform.size);
     let url = cloud_asset_url(
         base_url,
         mirror_prefix,
@@ -936,18 +1062,31 @@ async fn download_cloud_update(
             format!("http client build failed: {err}"),
         )
     })?;
-    let resp = get_with_retry(&client, &url, policy)
-        .await
-        .map_err(cloud_request_error)?;
-    let bytes = collect_asset_bytes(resp, MAX_UPDATE_FILE_BYTES).await?;
+    let resp = tokio::select! {
+        resp = get_with_retry(&client, &url, policy) => resp.map_err(cloud_request_error)?,
+        _ = token.cancelled() => return Err(cancelled()),
+    };
+    let bytes =
+        collect_asset_bytes(resp, MAX_UPDATE_FILE_BYTES, platform.size, sink, token).await?;
+    emit_download_progress(
+        sink,
+        DownloadProgressStage::Verifying,
+        bytes.len() as u64,
+        platform.size,
+    );
     verify_and_stage(&manifest.version, platform, &bytes)
 }
 
 /// 下载 + 校验（Command 层入口）：按 `kind` 分流——folder 走 spawn_blocking
-/// + 总超时兜底（UNC 复制可能长时间阻塞）；cloud 走 async HTTPS（超时由
-/// 请求层承担：清单有总超时、下载只有读超时不设总超时，外层不再叠加）。
+/// + 总超时兜底（UNC 复制可能长时间阻塞；取消经 select 与 blocking 结果
+/// 竞速，命令立即以 `CANCELLED` 返回，blocking 任务在进入校验前的同步
+/// 检查点自行收敛）；cloud 走 async HTTPS（超时由请求层承担：清单有总
+/// 超时、下载只有读超时不设总超时，外层不再叠加）。进度事件与取消令牌
+/// 由调用方注入（事件出口闭包与 TaskRegistry 登记在命令层装配）。
 pub async fn download_update(
     update_source: Option<&serde_json::Value>,
+    sink: Option<&SseEventSink>,
+    token: &CancellationToken,
 ) -> Result<StagedUpdateInfo, AppError> {
     let Some(config) = parse_update_source(update_source) else {
         return Err(AppError::new(
@@ -957,32 +1096,47 @@ pub async fn download_update(
     };
     match config {
         UpdateSourceConfig::Folder { path } => {
-            let read =
-                tokio::task::spawn_blocking(move || download_and_verify_blocking(Path::new(&path)));
-            match tokio::time::timeout(
-                Duration::from_millis(UPDATE_SOURCE_CHECK_TIMEOUT_MS * 10),
-                read,
-            )
-            .await
-            {
-                Ok(Ok(result)) => result,
-                Ok(Err(err)) => {
-                    Err(AppError::internal(format!("update download failed: {err}")))
-                }
-                Err(_elapsed) => Err(AppError::new(
-                    crate::error::codes::UPDATE_DOWNLOAD_TIMED_OUT,
-                    format!(
-                        "download timed out after {}ms",
-                        UPDATE_SOURCE_CHECK_TIMEOUT_MS * 10
-                    ),
-                )),
+            let blocking_sink = sink.cloned();
+            let blocking_token = token.clone();
+            let read = tokio::task::spawn_blocking(move || {
+                download_and_verify_blocking(
+                    Path::new(&path),
+                    blocking_sink.as_ref(),
+                    &blocking_token,
+                )
+            });
+            tokio::select! {
+                joined = tokio::time::timeout(
+                    Duration::from_millis(UPDATE_SOURCE_CHECK_TIMEOUT_MS * 10),
+                    read,
+                ) => match joined {
+                    Ok(Ok(result)) => result,
+                    Ok(Err(err)) => {
+                        Err(AppError::internal(format!("update download failed: {err}")))
+                    }
+                    Err(_elapsed) => Err(AppError::new(
+                        crate::error::codes::UPDATE_DOWNLOAD_TIMED_OUT,
+                        format!(
+                            "download timed out after {}ms",
+                            UPDATE_SOURCE_CHECK_TIMEOUT_MS * 10
+                        ),
+                    )),
+                },
+                _ = token.cancelled() => Err(cancelled()),
             }
         }
         UpdateSourceConfig::Cloud {
             base_url,
             mirror_prefix,
         } => {
-            download_cloud_update(&base_url, &mirror_prefix, &CloudHttpPolicy::default()).await
+            download_cloud_update(
+                &base_url,
+                &mirror_prefix,
+                &CloudHttpPolicy::default(),
+                sink,
+                token,
+            )
+            .await
         }
     }
 }
@@ -1405,9 +1559,9 @@ mod tests {
 
     #[tokio::test]
     async fn check_reports_not_configured_for_missing_path_or_cloud() {
-        // 未配置（updateSource 缺失）
-        let r = check_for_update(None).await.unwrap();
-        assert_eq!(r.status, "not_configured");
+        // updateSource 键缺失已回退默认云端源（不再落 not_configured），配置
+        // 构造由 parse_update_source_variants 钉住；此处只断言仍按未配置引导
+        // 的形态
         // path 为空
         let r = check_for_update(Some(&serde_json::json!({"type": "local", "path": "  "})))
             .await
@@ -1545,6 +1699,29 @@ mod tests {
 
     use sha2::Digest as _;
 
+    /// 负路径测试的无进度无取消调用形态（sink 缺省静默、独立未取消 token）。
+    async fn download_no_events(
+        update_source: Option<&serde_json::Value>,
+    ) -> Result<StagedUpdateInfo, AppError> {
+        download_update(update_source, None, &CancellationToken::new()).await
+    }
+
+    /// 负路径测试的无进度无取消云端直调形态。
+    async fn cloud_download_no_events(
+        base_url: &str,
+        mirror_prefix: &str,
+        policy: &CloudHttpPolicy,
+    ) -> Result<StagedUpdateInfo, AppError> {
+        download_cloud_update(
+            base_url,
+            mirror_prefix,
+            policy,
+            None,
+            &CancellationToken::new(),
+        )
+        .await
+    }
+
     /// 造一个完整更新源：包文件 + 清单（size/sha256 按包文件真实值，
     /// signature/sha256 可注入篡改）
     fn stage_source(tag: &str, patch: impl FnOnce(&mut serde_json::Value)) -> PathBuf {
@@ -1569,10 +1746,10 @@ mod tests {
 
     #[tokio::test]
     async fn download_requires_configured_source() {
-        let err = download_update(None).await.unwrap_err();
-        assert_eq!(err.code, "UPDATE_SOURCE_NOT_CONFIGURED");
+        // updateSource 键缺失已回退默认云端源（不再是错误出口），配置构造由
+        // parse_update_source_variants 钉住；此处只断言形态不完整的拒绝
         // 云类型同样不下载
-        let err = download_update(Some(&serde_json::json!({"type": "cloud", "path": null})))
+        let err = download_no_events(Some(&serde_json::json!({"type": "cloud", "path": null})))
             .await
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_SOURCE_NOT_CONFIGURED");
@@ -1587,7 +1764,7 @@ mod tests {
                 h.finalize()
             }));
         });
-        let err = download_update(Some(
+        let err = download_no_events(Some(
             &serde_json::json!({"type": "local", "path": dir.to_str()}),
         ))
         .await
@@ -1601,7 +1778,7 @@ mod tests {
         let dir = stage_source("size", |m| {
             m["platforms"]["windows-x86_64"]["size"] = serde_json::json!(12345);
         });
-        let err = download_update(Some(
+        let err = download_no_events(Some(
             &serde_json::json!({"type": "local", "path": dir.to_str()}),
         ))
         .await
@@ -1617,7 +1794,7 @@ mod tests {
             m["platforms"]["windows-x86_64"]["signature"] =
                 serde_json::json!("untrusted comment: signature\n###not-base64###");
         });
-        let err = download_update(Some(
+        let err = download_no_events(Some(
             &serde_json::json!({"type": "local", "path": dir.to_str()}),
         ))
         .await
@@ -1644,7 +1821,7 @@ mod tests {
                 base64::engine::general_purpose::STANDARD.encode(forged.as_bytes())
             );
         });
-        let err = download_update(Some(
+        let err = download_no_events(Some(
             &serde_json::json!({"type": "local", "path": dir.to_str()}),
         ))
         .await
@@ -1978,6 +2155,8 @@ mod tests {
     /// - StallAfterHeaders：发响应头 + body 前缀后挂住连接——资产下载的
     ///   读超时测试（对端已收请求、响应头已到、body 停滞不发）；
     /// - Hang：收下请求后不回包不关连接——清单总超时测试（对端静默）。
+    /// - SlowChunks：逐片发送 body、片间固定间隔（Content-Length = 各片
+    ///   总长）——进度限频与取消测试的慢网模拟；客户端断开（取消）即停。
     enum MockBehavior {
         Sequence(Vec<(u16, Vec<u8>)>),
         StallAfterHeaders {
@@ -1986,6 +2165,11 @@ mod tests {
             prefix: &'static [u8],
         },
         Hang,
+        SlowChunks {
+            status: u16,
+            chunks: Vec<Vec<u8>>,
+            interval_ms: u64,
+        },
     }
 
     /// 最小 HTTP 应答帧（Content-Length 明示 + Connection: close，一请求一连接）
@@ -2128,6 +2312,26 @@ mod tests {
                             // 静默：不回包不关连接，客户端只能等总超时
                             tokio::time::sleep(Duration::from_secs(3600)).await;
                         }
+                        MockBehavior::SlowChunks {
+                            status,
+                            chunks,
+                            interval_ms,
+                        } => {
+                            // 逐片发送（头部长 = 各片总长），客户端断开即停
+                            let total: usize = chunks.iter().map(|c| c.len()).sum();
+                            let head = format!(
+                                "HTTP/1.1 {status} OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
+                            );
+                            if socket.write_all(head.as_bytes()).await.is_err() {
+                                return;
+                            }
+                            for chunk in chunks {
+                                if socket.write_all(&chunk).await.is_err() {
+                                    return;
+                                }
+                                tokio::time::sleep(Duration::from_millis(*interval_ms)).await;
+                            }
+                        }
                     }
                 });
             }
@@ -2189,8 +2393,16 @@ mod tests {
 
     #[test]
     fn parse_update_source_variants() {
-        // 未配置：缺失 / 空对象
-        assert_eq!(parse_update_source(None), None);
+        // 键缺失 = 新库首启动：回退默认云端源（默认仓库地址 + 直连），
+        // 自动检查直接生效，不等用户进设置保存
+        assert_eq!(
+            parse_update_source(None),
+            Some(UpdateSourceConfig::Cloud {
+                base_url: DEFAULT_CLOUD_BASE_URL.to_owned(),
+                mirror_prefix: String::new(),
+            })
+        );
+        // 键存在但空对象（kind 缺失按 folder 兼容、path 缺失）：未配置
         assert_eq!(parse_update_source(Some(&serde_json::json!({}))), None);
 
         // 旧数据（type 形态，kind 缺失按 folder）：path 裁剪空白
@@ -2434,7 +2646,7 @@ mod tests {
         assert_eq!(r.status, "unreachable");
         assert_eq!(mock.request_count(), 3, "首次 + 2 次重试后耗尽");
         // 下载阶段：同一失败映射为重试耗尽错误码
-        let err = download_cloud_update(&mock.base, "", &policy)
+        let err = cloud_download_no_events(&mock.base, "", &policy)
             .await
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_SOURCE_RETRIES_EXHAUSTED");
@@ -2517,7 +2729,7 @@ mod tests {
             ),
         ])
         .await;
-        let err = download_update(Some(&cloud_config(&mock.base, "")))
+        let err = download_no_events(Some(&cloud_config(&mock.base, "")))
             .await
             .unwrap_err();
         assert_eq!(
@@ -2557,7 +2769,7 @@ mod tests {
             ),
         ])
         .await;
-        let err = download_update(Some(&cloud_config(&mock.base, "")))
+        let err = download_no_events(Some(&cloud_config(&mock.base, "")))
             .await
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_SIGNATURE_INVALID", "兼容路径应走到验签门");
@@ -2584,7 +2796,7 @@ mod tests {
             ),
         ])
         .await;
-        let err = download_update(Some(&cloud_config(&mock.base, "")))
+        let err = download_no_events(Some(&cloud_config(&mock.base, "")))
             .await
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_SOURCE_NOT_FOUND", "资产不存在 = 404 终态");
@@ -2610,7 +2822,7 @@ mod tests {
         ])
         .await;
         let policy = test_policy();
-        let err = download_cloud_update(&mock.base, "", &policy)
+        let err = cloud_download_no_events(&mock.base, "", &policy)
             .await
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_SOURCE_RETRIES_EXHAUSTED");
@@ -2647,7 +2859,7 @@ mod tests {
         .await;
         let mut policy = test_policy();
         policy.download_read_timeout = Duration::from_millis(150);
-        let err = download_cloud_update(&mock.base, "", &policy)
+        let err = cloud_download_no_events(&mock.base, "", &policy)
             .await
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_PACKAGE_UNREADABLE", "body 中断归读失败：{err:?}");
@@ -2670,7 +2882,376 @@ mod tests {
             .send()
             .await
             .unwrap();
-        let err = collect_asset_bytes(resp, 16).await.unwrap_err();
+        let err = collect_asset_bytes(resp, 16, 16, None, &CancellationToken::new())
+            .await
+            .unwrap_err();
         assert_eq!(err.code, "UPDATE_CHECKSUM_MISMATCH");
+    }
+
+    // —— 下载进度事件与取消（捕获型 sink，通道 update://download-progress）——
+
+    /// 捕获型进度事件出口：记录 (通道, stage, received, total, 时刻) 五元组
+    /// 供断言（限频测试需要时刻差）。
+    #[derive(Clone, Default)]
+    struct ProgressCapture {
+        events: Arc<Mutex<Vec<(String, String, u64, u64, Instant)>>>,
+    }
+
+    impl ProgressCapture {
+        /// 装配为服务层事件出口闭包。
+        fn sink(&self) -> SseEventSink {
+            let events = Arc::clone(&self.events);
+            Arc::new(move |name: &str, value: &serde_json::Value| {
+                events
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push((
+                        name.to_owned(),
+                        value["stage"].as_str().unwrap_or_default().to_owned(),
+                        value["received"].as_u64().unwrap_or(0),
+                        value["total"].as_u64().unwrap_or(0),
+                        Instant::now(),
+                    ));
+            })
+        }
+
+        /// 全部事件快照。
+        fn snapshot(&self) -> Vec<(String, String, u64, u64, Instant)> {
+            self.events
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        }
+
+        /// 进度事件 (stage, received, total, 时刻)，按通道过滤。
+        fn progress(&self) -> Vec<(String, u64, u64, Instant)> {
+            self.snapshot()
+                .into_iter()
+                .filter(|(name, ..)| name == "update://download-progress")
+                .map(|(_, stage, received, total, at)| (stage, received, total, at))
+                .collect()
+        }
+    }
+
+    /// 轮询等待捕获到指定 stage 的进度事件（取消测试的对齐点；超时 panic）。
+    async fn wait_for_progress(capture: &ProgressCapture, stage: &str) {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if capture.progress().iter().any(|(s, ..)| s == stage) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "等待 {stage} 进度事件超时");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// 慢速分片 mock 的资产路由（128 字节切 8 片，逐片间隔 60ms ≈ 480ms）。
+    async fn spawn_slow_asset_mock() -> CloudMock {
+        let content: Vec<u8> = (0..128u8).collect();
+        let chunks: Vec<Vec<u8>> = content.chunks(16).map(<[u8]>::to_vec).collect();
+        spawn_cloud_mock(vec![
+            (
+                "/releases/latest/download/manifest.json",
+                MockBehavior::Sequence(vec![seq_response(
+                    200,
+                    &manifest_body(Some("v12.34.56"), "pkg.exe", &content, &forged_signature()),
+                )]),
+            ),
+            (
+                "/releases/download/v12.34.56/pkg.exe",
+                MockBehavior::SlowChunks {
+                    status: 200,
+                    chunks,
+                    interval_ms: 60,
+                },
+            ),
+        ])
+        .await
+    }
+
+    #[tokio::test]
+    async fn cloud_download_emits_connecting_downloading_then_verifying() {
+        // 快响应 mock：Connecting 一次（received 恒 0）→ Downloading 收尾
+        // 一发 received == total → Verifying 一次收尾；阶段顺序固定（真签名
+        // 正路径由实机验证覆盖，单测负路径到验签门截断成功返回）
+        let content = b"fake-installer-binary-content";
+        let mock = spawn_cloud_mock(vec![
+            (
+                "/releases/latest/download/manifest.json",
+                MockBehavior::Sequence(vec![seq_response(
+                    200,
+                    &manifest_body(Some("v12.34.56"), "pkg.exe", content, &forged_signature()),
+                )]),
+            ),
+            (
+                "/releases/download/v12.34.56/pkg.exe",
+                MockBehavior::Sequence(vec![seq_response(200, content)]),
+            ),
+        ])
+        .await;
+        let capture = ProgressCapture::default();
+        let err = download_update(
+            Some(&cloud_config(&mock.base, "")),
+            Some(&capture.sink()),
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "UPDATE_SIGNATURE_INVALID", "负路径应走到验签门");
+        let events = capture.snapshot();
+        assert!(!events.is_empty(), "进度事件不应为空");
+        assert!(
+            events
+                .iter()
+                .all(|(name, ..)| name == "update://download-progress"),
+            "事件通道唯一：{events:?}"
+        );
+        let progress = capture.progress();
+        // Connecting 一次：received 恒 0、total 恒为清单声明大小
+        let connecting: Vec<_> = progress
+            .iter()
+            .filter(|(s, ..)| s == "connecting")
+            .collect();
+        assert_eq!(connecting.len(), 1, "connecting 恰一次：{progress:?}");
+        assert_eq!(connecting[0].1, 0, "connecting 的 received 恒 0");
+        assert_eq!(
+            connecting[0].2 as usize,
+            content.len(),
+            "total = platform.size"
+        );
+        // Downloading：received 单调不降、不超 total，收尾一发 received == total
+        let downloading: Vec<_> = progress
+            .iter()
+            .filter(|(s, ..)| s == "downloading")
+            .collect();
+        assert!(!downloading.is_empty(), "downloading 至少收尾一发");
+        for (_, received, total, _) in &downloading {
+            assert_eq!(*total as usize, content.len());
+            assert!(received <= total, "received 不得超过 total：{progress:?}");
+        }
+        let last = downloading.last().unwrap();
+        assert_eq!(last.1 as usize, content.len(), "收尾一发 received == total");
+        // Verifying 一次：received == total，位于全部 Downloading 之后
+        let verifying: Vec<_> = progress.iter().filter(|(s, ..)| s == "verifying").collect();
+        assert_eq!(verifying.len(), 1, "verifying 恰一次：{progress:?}");
+        assert_eq!(verifying[0].1 as usize, content.len());
+        assert_eq!(verifying[0].2 as usize, content.len());
+        let first_downloading = progress
+            .iter()
+            .position(|(s, ..)| s == "downloading")
+            .unwrap();
+        let last_downloading = progress
+            .iter()
+            .rposition(|(s, ..)| s == "downloading")
+            .unwrap();
+        let connecting_idx = progress
+            .iter()
+            .position(|(s, ..)| s == "connecting")
+            .unwrap();
+        let verifying_idx = progress
+            .iter()
+            .position(|(s, ..)| s == "verifying")
+            .unwrap();
+        assert!(
+            connecting_idx < first_downloading,
+            "connecting 先于 downloading"
+        );
+        assert!(
+            last_downloading < verifying_idx,
+            "verifying 在收尾 downloading 之后"
+        );
+    }
+
+    #[tokio::test]
+    async fn cloud_download_downloading_events_are_throttled_on_slow_chunks() {
+        // 慢速分片（8 片 × 60ms ≈ 480ms）：Downloading 受 100ms 限频——
+        // 计数按下载窗口时长收敛（远小于分片数）、相邻发射（除不受限频的
+        // 收尾一发）间隔 >= 100ms、收尾 received == total
+        let mock = spawn_slow_asset_mock().await;
+        let capture = ProgressCapture::default();
+        let err = download_update(
+            Some(&cloud_config(&mock.base, "")),
+            Some(&capture.sink()),
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "UPDATE_SIGNATURE_INVALID");
+        let downloading: Vec<_> = capture
+            .progress()
+            .into_iter()
+            .filter(|(s, ..)| s == "downloading")
+            .collect();
+        assert!(
+            downloading.len() >= 2,
+            "至少限频首发与收尾：{downloading:?}"
+        );
+        // 上界：下载窗口 / 100ms + 首发 + 收尾
+        let window = downloading
+            .last()
+            .unwrap()
+            .3
+            .duration_since(downloading[0].3);
+        let max_allowed = (window.as_millis() as usize / 100) + 2;
+        assert!(
+            downloading.len() <= max_allowed,
+            "限频上界 {max_allowed}（窗口 {window:?}）：{downloading:?}"
+        );
+        // 非收尾相邻对间隔 >= 100ms（Instant 计时留 5ms 粒度余量）；收尾一发
+        // received == total 不受限频，跳过其间隔断言
+        for pair in downloading.windows(2) {
+            let (_, received, _, at) = &pair[1];
+            if *received == 128 {
+                continue;
+            }
+            let gap = at.duration_since(pair[0].3);
+            assert!(
+                gap >= Duration::from_millis(95),
+                "相邻发射间隔 {gap:?} 应 >= 100ms：{downloading:?}"
+            );
+        }
+        let (_, last_received, last_total, _) = downloading.last().unwrap();
+        assert_eq!(
+            (*last_received, *last_total),
+            (128, 128),
+            "收尾一发 received == total"
+        );
+    }
+
+    #[tokio::test]
+    async fn cancel_during_cloud_download_fails_cancelled_without_staging() {
+        // 慢速分片资产：首个 Downloading 到达即在下载段，取消信号在 chunk
+        // 等待点立即生效——命令以 CANCELLED 失败，不留下暂存包与 .part
+        let mock = spawn_slow_asset_mock().await;
+        let capture = ProgressCapture::default();
+        let token = CancellationToken::new();
+        let sink = capture.sink();
+        let cfg = cloud_config(&mock.base, "");
+        let task = tokio::spawn({
+            let token = token.clone();
+            async move { download_update(Some(&cfg), Some(&sink), &token).await }
+        });
+        wait_for_progress(&capture, "downloading").await;
+        token.cancel();
+        let err = task.await.unwrap().unwrap_err();
+        assert_eq!(err.code, "CANCELLED", "下载段取消应以 CANCELLED 失败");
+        // 下载全程内存缓冲：取消即弃，无暂存包与 .part 中态
+        let staged = StagedUpdate::from_version("12.34.56").unwrap();
+        assert!(!staged.path.exists(), "取消不得留下暂存包");
+        assert!(
+            !std::env::temp_dir()
+                .join(StagedUpdate::part_file_name("12.34.56"))
+                .exists(),
+            "取消不得留下 .part 中态"
+        );
+        // 事件停在下载段：不再进入校验与准备
+        assert!(
+            !capture.progress().iter().any(|(s, ..)| s == "verifying"),
+            "取消后不应发出 verifying：{:?}",
+            capture.progress()
+        );
+    }
+
+    #[tokio::test]
+    async fn folder_download_emits_only_verifying() {
+        // folder 源无连接与流式下载段：只发一次 Verifying（received == total
+        // == 清单 size），随后进入既有校验落盘链路（负路径：验签门拦截）
+        let dir = stage_source("folderprog", |_| {});
+        let capture = ProgressCapture::default();
+        let err = download_update(
+            Some(&serde_json::json!({"type": "local", "path": dir.to_str()})),
+            Some(&capture.sink()),
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "UPDATE_SIGNATURE_INVALID", "结果与无进度链路一致");
+        let size = b"fake-installer-binary-content".len() as u64;
+        assert_eq!(
+            capture.progress(),
+            vec![("verifying".to_owned(), size, size, capture.progress()[0].3)],
+            "folder 只发一次 verifying，received == total == 清单 size"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn folder_download_cancel_fails_cancelled_without_staging() {
+        // 预先取消：外层 select 立即放行 CANCELLED；blocking 进入校验前的
+        // 同步检查点兜底拦截（随机先行分支两种结果同为 CANCELLED），无暂存包
+        let dir = stage_source("foldercancel", |_| {});
+        let token = CancellationToken::new();
+        token.cancel();
+        let err = download_update(
+            Some(&serde_json::json!({"type": "local", "path": dir.to_str()})),
+            None,
+            &token,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code, "CANCELLED");
+        let staged = StagedUpdate::from_version("9.9.9").unwrap();
+        assert!(!staged.path.exists(), "取消不得留下暂存包");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn duplicate_download_task_key_rejected_then_reusable() {
+        // 命令层登记形态的等价演练：单例键 `update:download` 在途时重复发起
+        // 被 TASK_KEY_EXISTS 拒绝；取消收尾、清理登记后键可复用
+        let registry = crate::tasks::TaskRegistry::new();
+        let mock = spawn_slow_asset_mock().await;
+        let capture = ProgressCapture::default();
+        let sink = capture.sink();
+        let cfg = cloud_config(&mock.base, "");
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        registry
+            .spawn("update:download", move |token| async move {
+                let outcome = download_update(Some(&cfg), Some(&sink), &token).await;
+                let _ = tx.send(outcome);
+            })
+            .unwrap();
+        // 在途重复发起：键占用被拒（TASK_KEY_EXISTS），原任务不受影响
+        let err = registry
+            .spawn("update:download", |_token| async {})
+            .unwrap_err();
+        assert_eq!(err.code, "TASK_KEY_EXISTS");
+        assert!(registry.is_running("update:download"));
+        // 取消在途下载：等待方（命令等价物）收到 CANCELLED
+        assert!(registry.cancel("update:download"));
+        let result = rx.await.unwrap().unwrap_err();
+        assert_eq!(result.code, "CANCELLED");
+        // 任务结束后清理登记（命令层完成后 remove 的口径）→ 键可再次发起
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while registry.is_running("update:download") {
+            assert!(Instant::now() < deadline, "任务未按时退出");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        registry.remove("update:download");
+        registry
+            .spawn("update:download", |_token| async {})
+            .unwrap();
+        registry.cancel("update:download");
+    }
+
+    #[tokio::test]
+    async fn registry_shutdown_cancels_in_flight_download() {
+        // 退出序列第一步 tasks::shutdown（close + cancel_all + wait_all）：
+        // 登记的在途下载被取消，等待方收到 CANCELLED，登记表排空
+        let registry = crate::tasks::TaskRegistry::new();
+        let mock = spawn_slow_asset_mock().await;
+        let cfg = cloud_config(&mock.base, "");
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        registry
+            .spawn("update:download", move |token| async move {
+                let _ = tx.send(download_update(Some(&cfg), None, &token).await);
+            })
+            .unwrap();
+        // 慢速 mock 下清单毫秒级回包、资产首片 60ms——100ms 时下载在途
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        crate::tasks::shutdown(&registry, None).await;
+        let result = rx.await.unwrap().unwrap_err();
+        assert_eq!(result.code, "CANCELLED");
+        assert_eq!(registry.active_count(), 0, "退出排空后登记表清空");
     }
 }

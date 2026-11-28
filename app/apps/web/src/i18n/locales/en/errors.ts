@@ -67,7 +67,8 @@ export const errors = {
   IMPORT_PAGE_UNRECOGNIZED:
     'Unrecognized entry page: no swagger document reference found; create the service manually and use sync fetch instead',
   SYNC_SERVICE_UNREACHABLE: 'Service unreachable; check the network and document URL',
-  SYNC_BAD_SWAGGER: 'The fetched document is not a valid Swagger / OpenAPI document',
+  SYNC_BAD_SWAGGER:
+    'The doc URL did not return an OpenAPI/Swagger JSON document (an HTML page, perhaps); check that it points to the document itself',
   SYNC_NO_SNAPSHOT: 'The service has no sync snapshot yet; run a sync fetch first',
   BACKUP_EXPORT_WRITE_FAILED: 'Failed to export the backup; writing to the target path failed',
   BACKUP_INVALID_ZIP: 'The selected file is not a valid backup archive',

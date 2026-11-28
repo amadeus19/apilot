@@ -917,3 +917,41 @@ describe('变量配置页：键值表虚拟化阈值', () => {
     expect(rendered).toBeLessThan(120)
   })
 })
+
+describe('变量配置页：弹窗宽度收缩护栏（field-sizing 文本域不撑破网格轨道）', () => {
+  it('新增弹窗：批量面板可收缩、批量文本域限宽、内容容器兜底裁剪', async () => {
+    render(<VariableConfigPage categoryId="vc1" />, { wrapper: createQueryWrapper() })
+    await waitFor(() => {
+      expect(screen.getAllByTestId('variable-row')).toHaveLength(2)
+    })
+    fireEvent.click(screen.getByTestId('variable-add-button'))
+    fireEvent.click(await screen.findByRole('tab', { name: '批量' }))
+    // 批量面板是弹窗 grid 的直接子项：min-w-0 让网格轨道可收缩，
+    // 否则文本域固有宽度把头部与底部按钮一同顶出弹窗
+    const panel = screen.getByRole('tabpanel')
+    expect(panel).toHaveAttribute('id', 'variable-add-panel-bulk')
+    expect(panel).toHaveClass('min-w-0')
+    // 文本域固有宽度贡献封顶（超宽行在框内换行），高度封顶转内部滚动
+    const bulkInput = screen.getByTestId('variable-add-bulk-input')
+    expect(bulkInput).toHaveClass('max-w-full')
+    expect(bulkInput).toHaveClass('max-h-48')
+    expect(bulkInput).toHaveClass('overflow-y-auto')
+    // 内容容器裁剪兜底：收缩防线失效时超宽内容不飘出弹窗
+    const dialogContent = bulkInput.closest('[data-slot="dialog-content"]')
+    expect(dialogContent).toHaveClass('overflow-hidden')
+  })
+
+  it('导入对话框：面板可收缩、文本域限宽、内容容器兜底裁剪', async () => {
+    render(<VariableConfigPage categoryId="vc1" />, { wrapper: createQueryWrapper() })
+    await waitFor(() => {
+      expect(screen.getAllByTestId('variable-row')).toHaveLength(2)
+    })
+    fireEvent.click(screen.getByTestId('variable-import-button'))
+    const importInput = await screen.findByTestId('variable-import-input')
+    expect(importInput).toHaveClass('max-w-full')
+    // 导入面板同样是弹窗 grid 的直接子项
+    expect(importInput.parentElement).toHaveClass('min-w-0')
+    const dialogContent = importInput.closest('[data-slot="dialog-content"]')
+    expect(dialogContent).toHaveClass('overflow-hidden')
+  })
+})

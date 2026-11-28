@@ -260,6 +260,33 @@ describe('Tab 会话持久化接线', () => {
     expect(payload.activeTabId).toBe('endpoint:s1:k2')
   })
 
+  it('拖拽重排后顺序随既有防抖订阅落库（恢复按数组顺序还原）', async () => {
+    invokeMock.mockResolvedValue(undefined)
+    render(<SessionHost workspaceId="w1" />, { wrapper: createQueryWrapper() })
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync()
+    })
+    invokeMock.mockClear()
+
+    act(() => {
+      useTabsStore.getState().openEndpoint({ serviceId: 's1', key: 'k1', title: 'A' }, 'persistent')
+      useTabsStore.getState().openEndpoint({ serviceId: 's1', key: 'k2', title: 'B' }, 'persistent')
+      useTabsStore.getState().openEndpoint({ serviceId: 's1', key: 'k3', title: 'C' }, 'persistent')
+      // 拖拽落位的同一 store 动作（reorder）：C 拖到首位
+      useTabsStore.getState().reorder('endpoint:s1:k3', 0)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    const saveCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === 'session.save')
+    expect(saveCalls).toHaveLength(1)
+    const [, args] = saveCalls[0]!
+    const payload = JSON.parse((args as { args: { tabs: string } }).args.tabs) as {
+      tabs: { title: string }[]
+    }
+    expect(payload.tabs.map((tab) => tab.title)).toEqual(['C', 'A', 'B'])
+  })
+
   it('退出收尾注册：flush 绕过防抖立即落库（挂接退出闸门前段）', async () => {
     invokeMock.mockResolvedValue(undefined)
     const { unmount } = render(<SessionHost workspaceId="w1" />, { wrapper: createQueryWrapper() })

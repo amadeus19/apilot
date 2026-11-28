@@ -5,7 +5,7 @@ import { useAppStore } from '@/stores/app.store'
 import { useSettingsStore } from '@/stores/settings.store'
 import { useTabsStore } from '@/stores/tabs.store'
 import { resolveTheme } from '@/lib/settings-schema'
-import { useUpdateFlow } from '@/features/update/use-update-flow'
+import { BUSY_PHASES, useUpdateFlow } from '@/features/update/use-update-flow'
 import { toggleLeftPanelGeometry } from '@/components/layout/panel-bridge'
 import { openNewEndpointDialog } from '@/features/api-tree/new-endpoint-action'
 import { invokeSendAction } from '@/features/workbench/send-action-bridge'
@@ -135,6 +135,12 @@ export function useGlobalCommands(): void {
         id: 'settings.checkUpdate',
         labelKey: 'commandPalette.cmdCheckUpdates',
         group: 'settings',
+        // 与状态机守卫同口径：检查 / 下载全链路、安装退出锁定与就绪弹窗
+        // 在场时不列出、不执行（就绪态检查会让弹窗失去落点）
+        when: () => {
+          const { phase } = useUpdateFlow.getState()
+          return !(BUSY_PHASES.has(phase) || phase === 'installing_exit' || phase === 'ready')
+        },
         run: () => void useUpdateFlow.getState().checkUpdates(),
       },
       {

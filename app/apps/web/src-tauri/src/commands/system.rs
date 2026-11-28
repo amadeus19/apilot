@@ -43,19 +43,73 @@ pub async fn check_updates(state: State<'_, AppState>) -> Result<Value, AppError
         .map_err(|err| AppError::internal(format!("serialize check result: {err}")))
 }
 
+/// 更新下载任务的登记键（单例键：同一时刻至多一个更新下载在途，重复发起
+/// 被拒）。
+const UPDATE_DOWNLOAD_TASK_KEY: &str = "update:download";
+
 /// 下载更新包（两段式之一）：按 `kind` 分流——本机源复制清单 `file`，
 /// 云端源经 HTTPS 拉取（镜像前缀同套）；两者统一做 sha256 / minisign
 /// 签名校验，全过返回暂存信息；任一失败拒绝安装。
+///
+/// 下载为长期任务：经 TaskRegistry 登记键 `update:download`（重复发起报
+/// `TASK_KEY_EXISTS`），进行中经 `update://download-progress` 推送进度事件，
+/// `cancel_update_download` 可取消（取消以 `CANCELLED` 失败返回、不留暂存
+/// 包）；应用退出由 tasks::shutdown 统一取消已登记的下载。命令等待与任务
+/// 同生命周期：命令返回即任务已结束并清理登记，可再次发起。
 #[tauri::command]
-pub async fn download_update(state: State<'_, AppState>) -> Result<Value, AppError> {
+pub async fn download_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Value, AppError> {
     let update_source = state
         .db
         .as_ref()
         .ok()
         .and_then(|db| db.cache.snapshot().get("updateSource").cloned());
-    let result = crate::services::update_source::download_update(update_source.as_ref()).await?;
-    serde_json::to_value(result)
+    // 重复发起拒绝（单例键）；完成后未清理的残留条目先解除（remove 仅用于
+    // 已结束条目的清理纪律，与同步拉取链路同款）
+    if state.tasks.is_running(UPDATE_DOWNLOAD_TASK_KEY) {
+        return Err(AppError::new(
+            crate::error::codes::TASK_KEY_EXISTS,
+            "an update download is already in progress",
+        ));
+    }
+    state.tasks.remove(UPDATE_DOWNLOAD_TASK_KEY);
+    // 进度事件出口：AppHandle 装配为闭包注入服务层（分层纪律：服务层不触
+    // Tauri；事件权限已含在 core:default）
+    let sink = crate::services::send::sse_event_sink(app.clone());
+    let (tx, rx) = tokio::sync::oneshot::channel::<
+        Result<crate::services::update_source::StagedUpdateInfo, AppError>,
+    >();
+    state
+        .tasks
+        .spawn(UPDATE_DOWNLOAD_TASK_KEY, move |token| async move {
+            let outcome = crate::services::update_source::download_update(
+                update_source.as_ref(),
+                Some(&sink),
+                &token,
+            )
+            .await;
+            let _ = tx.send(outcome);
+        })?;
+    let result = rx
+        .await
+        .map_err(|_| AppError::internal("update download task dropped before completion"))?;
+    // 完成后清理登记（任务必然已结束；防御式 is_running 检查与同步链路同款）
+    if !state.tasks.is_running(UPDATE_DOWNLOAD_TASK_KEY) {
+        state.tasks.remove(UPDATE_DOWNLOAD_TASK_KEY);
+    }
+    let staged = result?;
+    serde_json::to_value(staged)
         .map_err(|err| AppError::internal(format!("serialize prepared update: {err}")))
+}
+
+/// 取消在途更新下载（幂等）：true = 已向在途下载发出取消信号（下载命令将
+/// 以 `CANCELLED` 失败返回，内存缓冲即弃、不留下暂存包）；false = 当前没有
+/// 在途下载。
+#[tauri::command]
+pub async fn cancel_update_download(state: State<'_, AppState>) -> Result<bool, AppError> {
+    Ok(state.tasks.cancel(UPDATE_DOWNLOAD_TASK_KEY))
 }
 
 /// 启动静默安装器（两段式之二）：以版本号重构暂存包（IPC 不接受路径——

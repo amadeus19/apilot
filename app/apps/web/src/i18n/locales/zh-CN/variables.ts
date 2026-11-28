@@ -18,7 +18,7 @@ export const variables = {
     loadFailedTitle: '变量分类加载失败',
     loadFailedRetry: '重试',
     emptyTitle: '暂无变量分类',
-    emptyDescription: '新建分类以成组管理环境变量，激活其一即可整组切换',
+    emptyDescription: '新建分类以成组管理变量，激活其一即可整组切换',
     /** 分类行折叠指示 title（箭头是唯一展开/收起命中区） */
     expand: '展开',
     collapse: '收起',
@@ -38,7 +38,7 @@ export const variables = {
   // 新建分类对话框
   newCategoryDialog: {
     title: '新建变量分类',
-    description: '分类是成组切换的环境变量集合',
+    description: '分类是成组切换的变量集合',
     nameLabel: '分类名称',
     namePlaceholder: '输入分类名称…',
     globalLabel: '全局分类',

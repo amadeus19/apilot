@@ -10,21 +10,30 @@ import {
   type ApplyOutcomeDto,
 } from '@/features/sync/sync-api'
 import { workbenchKeys } from '@/services/workbench-api'
+import { localizeIpcError } from '@/services/error-center'
+import { toIpcError } from '@/services/ipc'
 import type { DiffOutcome } from '@/features/sync/diff-contract'
+import { useSettingsStore } from '@/stores/settings.store'
+import { useTabsStore } from '@/stores/tabs.store'
 
 /**
  * 同步向导状态机（四段：服务选择 → 拉取运行 → 对比确认 → 完成）。
  *
  * 编排口径：
- * - 同步以**服务选择子集**为输入，**串联**逐服务拉取（前一服务落定后才发起
- *   下一个；一服务失败不影响后续，不可达 / 异常服务本次跳过、不产生任何
- *   写入）；运行中关闭＝放弃即停：剩余排队服务不再发起；
+ * - 同步以**服务选择子集**为输入，逐服务拉取的调度二选一（每次开始同步时
+ *   按设置键 `syncParallelFetch` 分流）：默认**串联**（前一服务落定后才发起
+ *   下一个）；开启「并行拉取」后**有界并行**（同一时刻至多
+ *   `syncParallelFetch.concurrency` 个在途，默认 4，其余排队，落定一个补一个）。
+ *   两种调度下，一服务失败都不影响后续，不可达 / 异常服务本次跳过、不产生
+ *   任何写入；运行中关闭＝放弃即停：剩余排队服务不再发起；
  * - 拉取只写待应用暂存、不推进快照代（快照随全量应用转正）——关闭向导
  *   ＝放弃：进行中拉取走 `sync.fetch_cancel`（CancellationToken，快照与
  *   用户数据零变化），未应用的变更保持待应用（下次同步仍在清单），本地
  *   态全量重置；
- * - 应用段逐服务 `sync.apply`（参数与请求体由应用事务静默对齐），
- *   未确认零落盘副作用。
+ * - 应用段逐服务 `sync.apply`（参数与请求体由应用事务静默对齐）：
+ *   每服务应用成功即失效其查询前缀，并按返回的被删键清单联动关闭
+ *   该服务的接口 Tab（只关 Tab，用户数据 / 置顶 / 历史原地保留；
+ *   应用失败的服务不关）；未确认零落盘副作用。
  */
 
 /** 向导段位 */
@@ -83,7 +92,8 @@ interface SyncWizardState {
   closeWizard: () => void
   toggleService: (serviceId: string) => void
   setSelected: (serviceIds: string[]) => void
-  /** 拉取 → 对比编排：全服务 settle 后进 compare（应用前零落盘副作用） */
+  /** 拉取 → 对比编排（调度按「并行拉取」设置二选一）：全服务 settle 后进
+   *  compare（应用前零落盘副作用） */
   startSync: (services: SyncServiceMeta[]) => Promise<void>
   /** 单服务重试（确认段 skipped 行）：重走拉取→对比编排，成功转 ok 带
    *  diff、失败回 skipped；确认面随 runs 即时收敛（部分成功→清单呈现，
@@ -169,13 +179,14 @@ export const useSyncWizardStore = create<SyncWizardState>((set, get) => ({
     for (const s of selected) runs[s.id] = { status: 'queued' }
     set({ runToken, phase: 'running', runs, applyOutcomes: {} })
 
-    // 串联拉取：逐个发起、前一服务落定（ok / skipped）后再启动下一个。
-    // phase / runToken 是续跑断点——closeWizard 重置并推进代次，编排据此
-    // 终止：剩余排队服务不再发起（放弃即停），关闭后立即重开的新会话也
-    // 不会被旧编排续跑
-    for (const s of selected) {
-      if (get().phase !== 'running' || get().runToken !== runToken) return
-      await runServiceFetch(s.id, runToken)
+    // 拉取调度按「并行拉取」设置二选一（开始时读取一次：运行中改勾选不影响
+    // 已在途的这一轮）。两条路径共用 runToken 代次守卫——closeWizard 重置
+    // 并推进代次，调度据此终止：剩余排队服务不再发起（放弃即停），关闭后
+    // 立即重开的新会话也不会被旧编排续跑
+    if (useSettingsStore.getState().syncParallelFetch.enabled) {
+      await runParallelFetch(selected, runToken)
+    } else {
+      await runSerialFetch(selected, runToken)
     }
     // 全部 settle（含跳过）才进确认段：半态不呈现清单；关闭后不切段
     if (
@@ -222,6 +233,22 @@ export const useSyncWizardStore = create<SyncWizardState>((set, get) => ({
         // 回流新 definition；部分服务失败时已成功者不陪绑
         queryClient?.invalidateQueries({ queryKey: workbenchKeys.userDataService(serviceId) })
         queryClient?.invalidateQueries({ queryKey: workbenchKeys.endpointDocService(serviceId) })
+        // 消失键联动关闭：按本服务返回的被删稳定键精确匹配打开的接口 Tab
+        // （serviceId + key，含预览 Tab），走现成批量关闭链路一次移除——
+        // 在途请求取消、临时文件清理、会话落库随既有关闭订阅自动发生；
+        // 只关 Tab，用户数据 / 置顶 / 历史原地保留，其余 Tab 顺序与状态
+        // 不动。应用失败的服务不进此段（无返回值，不关）
+        if (outcome.removedKeys.length > 0) {
+          const removedKeys = new Set(outcome.removedKeys)
+          useTabsStore
+            .getState()
+            .closeWhere(
+              (tab) =>
+                tab.kind === 'endpoint' &&
+                tab.serviceId === serviceId &&
+                removedKeys.has(tab.key ?? ''),
+            )
+        }
         outcomes[serviceId] = outcome
         summary.added += outcome.added
         summary.changed += outcome.changed
@@ -254,7 +281,43 @@ function patchRun(serviceId: string, patch: Partial<ServiceRunState>, runToken: 
   })
 }
 
-/** 单服务拉取→对比编排（startSync 串联面与 retryService 共用的编排单点）：
+/** 本次运行是否仍然有效：关闭向导或被新会话取代后，phase 与代次都不再
+ *  匹配——调度不得再发起下一个服务，也不得切换段位 */
+function isRunCurrent(runToken: number): boolean {
+  const state = useSyncWizardStore.getState()
+  return state.phase === 'running' && state.runToken === runToken
+}
+
+/** 串行拉取：逐个发起、前一服务落定（ok / skipped）后再启动下一个 */
+async function runSerialFetch(selected: SyncServiceMeta[], runToken: number): Promise<void> {
+  for (const s of selected) {
+    if (!isRunCurrent(runToken)) return
+    await runServiceFetch(s.id, runToken)
+  }
+}
+
+/** 并行拉取：固定数量的工作协程共享一个待拉取队列，每个协程把手上的服务
+ *  跑到落定（ok / skipped，含用户单服务取消）才取下一个——在途的服务数由
+ *  协程数封顶。取下一个之前校验代次：向导关闭后排队中的服务不再发起；
+ *  单个服务的取消只结束它自己，协程照常补位 */
+async function runParallelFetch(selected: SyncServiceMeta[], runToken: number): Promise<void> {
+  const queue = [...selected]
+  const takeNext = (): SyncServiceMeta | undefined =>
+    isRunCurrent(runToken) ? queue.shift() : undefined
+  const worker = async (): Promise<void> => {
+    for (let next = takeNext(); next !== undefined; next = takeNext()) {
+      await runServiceFetch(next.id, runToken)
+    }
+  }
+  // 并发数取设置键（开始同步时读取一次，运行中改设置不影响本轮；缺字段由
+  // schema 解析合并默认 4）。并发上限界定一轮同步在途文档的内存峰值，与
+  // 接口可达探测的批量并发上限（Rust 侧 `PROBE_CONCURRENCY`）默认同值
+  const configuredConcurrency = useSettingsStore.getState().syncParallelFetch.concurrency
+  const workerCount = Math.min(Math.max(1, Math.trunc(configuredConcurrency)), queue.length)
+  await Promise.all(Array.from({ length: workerCount }, () => worker()))
+}
+
+/** 单服务拉取→对比编排（串行 / 并行调度面与 retryService 共用的编排单点）：
  *  拉取失败或对比失败即转 skipped（行内呈现错误；用户取消的 CANCELLED
  *  转中性「已取消」态），成功转 ok 带 diff；进入即清上一轮错误与取消
  *  标记（重试成功后行内不残留旧失败原因）。startedAt / durationMs 记录
@@ -301,13 +364,10 @@ async function runServiceFetch(serviceId: string, runToken: number): Promise<voi
   }
 }
 
-/** AppError message 提取（IPC 错误对象形态归一） */
+/** IPC 错误本地化提取（AppError 经 errors 域映射为用户可懂文案，无映射
+ *  兜底原 message；未知异常原样直出）——拉取失败原因行内呈现给用户 */
 function errorMessageOf(err: unknown): string {
-  if (err && typeof err === 'object' && 'message' in err) {
-    const message = (err as { message?: unknown }).message
-    if (typeof message === 'string') return message
-  }
-  return String(err)
+  return localizeIpcError(toIpcError(err))
 }
 
 /** AppError code 提取（IPC 错误对象形态归一；无 code 形态返回 null） */

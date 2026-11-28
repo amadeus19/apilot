@@ -1,5 +1,7 @@
 import * as React from 'react'
 
+import { invoke } from '@tauri-apps/api/core'
+
 import { BookOpenTextIcon, ChevronRightIcon, MoreHorizontalIcon, Settings2Icon } from 'lucide-react'
 
 import {
@@ -73,7 +75,11 @@ import { locateInApiTree } from '@/features/api-tree/tree-locate'
 import { useDebouncedWriter } from '@/services/debounced-writer'
 import { HTTP_METHODS } from '@/lib/http-methods'
 import { httpCancel } from '@/features/http/http-api'
-import { nextExclusiveDrawerState, shouldShowDocEntry } from '@/features/http/endpoint-doc-logic'
+import {
+  nextExclusiveDrawerState,
+  shouldShowDocEntry,
+  type EndpointDoc,
+} from '@/features/http/endpoint-doc-logic'
 import { EndpointDocDrawer } from '@/features/http/endpoint-doc-drawer'
 import { registerSendDraft, runSend, currentBaseUrlOverride } from '@/features/http/send-bridge'
 import { MonacoTextEditor } from '@/features/http/monaco-text-editor'
@@ -122,7 +128,8 @@ const PARAM_ROW_TYPES: readonly KvRowType[] = [
   'array',
   'object',
 ]
-/** form-data 行的类型集：参数行全集加 file（file 行当前按文本上线发送） */
+/** form-data 行的类型集：参数行全集加 file（file 行按文件字段上线发送——
+ *  发送面按 type=file 分流为文件 part，行 value 持完整路径） */
 const FORM_DATA_ROW_TYPES: readonly KvRowType[] = [...PARAM_ROW_TYPES, 'file']
 
 /** 页签行数徽标（沿响应 Headers 计数样式；0 不显） */
@@ -154,7 +161,10 @@ function TabCount({ count }: { count: number }) {
  * Body 草稿信封（契约见 body-envelope）：草稿 body 列的编辑视图渲染期
  * 派生（读侧容忍——legacy 纯文本嗅探回填类型显示，内容不改写）；类型切换
  * 只改信封 kind（两内容载体各自保留，绝不改写文本）；文本系编辑防抖写回
- * 信封。⋯更多菜单＝复制为 cURL（草稿 → bash 命令，URL 用最终组合口径、
+ * 信封。页签默认值渲染期派生：form-data 接口（定义侧声明 multipart /
+ * formData）且 body 草稿呈现 form-data 信封时自动落 Body，用户切过页签
+ * 或 body 草稿是其他内容则按记忆与现状不强制切换。⋯更多菜单＝复制为
+ * cURL（草稿 → bash 命令，URL 用最终组合口径、
  * 认证按发送侧注入规则编入）/ 从 cURL 导入（粘贴解析
  * → 新草稿 Tab，不动用户数据）/ 另存为新接口（转正原语落库、新接口常驻
  * Tab 打开）/ 删除接口：确认后硬删除（连带用户数据同事务）并关本 Tab，
@@ -220,6 +230,16 @@ function normalizeSeedHeaders(headers: string | undefined): string {
 /** 地址栏为完整 http(s):// 链接（绝对地址直发，BaseUrl 与覆写均被绕过） */
 function isAbsoluteHttpUrl(template: string): boolean {
   return /^https?:\/\//i.test(template.trim())
+}
+
+/** 定义侧声明 form-data 请求体：multipart 媒型请求体（OpenAPI 3.0）或
+ *  formData 位置参数（Swagger 2.0）——Body 页签自动定位的判定口径，与
+ *  同步铺行的 Rust 侧 is_form_data_operation 同一面 */
+function isFormDataDefinition(doc: EndpointDoc | null | undefined): boolean {
+  if (!doc) return false
+  const contentType = doc.requestBody?.contentType
+  if (contentType !== undefined && contentType.toLowerCase().startsWith('multipart/')) return true
+  return doc.parameters.some((param) => param.location === 'formData')
 }
 
 /** 面包屑行：服务 › 分类 › 标题，段可点击＝在左栏树中定位并选中该节点 */
@@ -553,6 +573,15 @@ export function EndpointEditor({ tab }: { tab: EndpointTabMeta }) {
   const currentWorkspace = workspaces?.items.find((workspace) => workspace.isCurrent) ?? null
   const baseUrl = currentWorkspace?.baseUrl ?? null
 
+  // —— 定义侧文档元数据（Body 页签自动定位的判定输入；与文档抽屉同一
+  //    取数与缓存键）：定义只在同步应用后变化，staleTime 会话级，同步应用
+  //    按服务前缀失效回流 ——
+  const docQuery = useIpcQuery({
+    queryKey: workbenchKeys.endpointDoc(serviceId, key),
+    queryFn: () => invoke<EndpointDoc | null>('endpoint.doc', { serviceId, key }),
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+
   // —— 草稿：挂载读一次（含恢复），编辑期间不回读 ——
   const userDataQuery = useIpcQuery({
     queryKey: workbenchKeys.userData(serviceId, key),
@@ -614,8 +643,6 @@ export function EndpointEditor({ tab }: { tab: EndpointTabMeta }) {
 
   // —— 预览转正：开始编辑（草稿或实体）单次触发 ——
   const promote = useTabsStore((s) => s.promote)
-  // 页签选中态按 tabId 记忆（tabs store）：切 Tab 重挂载后恢复上次页签
-  const editorTab = useTabsStore((s) => s.editorTabs[tab.id] ?? 'params')
   const setEditorTab = useTabsStore((s) => s.setEditorTab)
   const markEditing = React.useCallback(() => {
     if (editMarked) return
@@ -655,6 +682,19 @@ export function EndpointEditor({ tab }: { tab: EndpointTabMeta }) {
   const [bodyWordWrap, setBodyWordWrap] = React.useState(false)
   const bodyView = React.useMemo(() => parseBodyDraft(draft?.body ?? null), [draft?.body])
   const bodyRowsJson = React.useMemo(() => JSON.stringify(bodyView.rows), [bodyView.rows])
+
+  // 页签选中态按 tabId 记忆（tabs store）：切 Tab 重挂载后恢复上次页签。
+  // 无记忆时的默认页签是渲染期输入派生（不落状态、无 effect 补写）：
+  // form-data 接口（定义侧声明 multipart / formData）且 body 草稿呈现
+  // form-data 信封（同步铺行）时自动落 Body——form 行已铺好、file 行直接
+  // 可选文件。行编辑不改 kind，页签不会在编辑中途被拽走；类型切换发生在
+  // Body 页签内，切换前 changeBodyKind 先把页签记忆钉在 Body，派生值不
+  // 因 kind 变化翻回 Params；body 草稿是其他内容（none / json / text 等
+  // ＝用户已有草稿）或非 form-data 定义时维持 Params 默认，不被强制切换
+  const storedEditorTab = useTabsStore((s) => s.editorTabs[tab.id])
+  const editorTab =
+    storedEditorTab ??
+    (bodyView.kind === 'form-data' && isFormDataDefinition(docQuery.data) ? 'body' : 'params')
   // 格式化可用性按类型派生：json 需内容解析合法；xml 内容非空即可
   // （XML 无解析失败概念，畸形输入由格式化器原样返回）。hint 只对禁用
   // 原因不同的类型给出：text 无需格式化、json 非法有专提示、xml 无
@@ -670,8 +710,11 @@ export function EndpointEditor({ tab }: { tab: EndpointTabMeta }) {
         ? null
         : t('editor.bodyFormatHintInvalidJson')
 
-  /** 类型切换只改信封 kind：两内容载体原样保留（内容属用户数据，绝不改写） */
+  /** 类型切换只改信封 kind：两内容载体原样保留（内容属用户数据，绝不改写）。
+   *  无页签记忆（派生落 Body 的形态）时改 kind 会让派生值翻回 Params，把
+   *  视图从用户正在操作的 Body 页签拽走——改草稿前先把页签记忆钉在 Body */
   const changeBodyKind = (kind: BodyKind) => {
+    if (storedEditorTab === undefined) setEditorTab(tab.id, 'body')
     updateDraft({ body: serializeBodyDraft({ kind, text: bodyView.text, rows: bodyView.rows }) })
   }
   const updateBodyText = (text: string) => {

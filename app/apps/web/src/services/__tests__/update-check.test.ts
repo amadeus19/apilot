@@ -2,12 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { presentCheckToast, scheduleStartupUpdateSweep } from '../update-check'
 import { toast } from '@workspace/ui/components'
+import { useAppStore } from '@/stores/app.store'
 import { useSettingsStore } from '@/stores/settings.store'
 import { useUpdatePromptStore } from '@/stores/update-prompt.store'
+import { useUpdateFlow } from '@/features/update/use-update-flow'
 
 // check_updates / list_staged_updates 等命令替身：按用例注入结果
 const invokeMock = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
+
+// 进度事件订阅替身：「下载」动作 onClick 会经流程 store 发起下载（建立订阅）
+const listenMock = vi.hoisted(() => vi.fn())
+vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }))
 
 vi.mock('@workspace/ui/components', () => ({
   toast: { info: vi.fn(), success: vi.fn(), error: vi.fn() },
@@ -54,8 +60,15 @@ function stagedImpl(
 
 beforeEach(() => {
   vi.clearAllMocks()
+  listenMock.mockResolvedValue(vi.fn())
   useSettingsStore.getState().hydrateFromBoot(null, null)
+  // 呈现文案按源类型分叉：本文件用例（除显式播种 cloud 者外）断言 folder
+  // 分支——显式播种 folder 源，不依赖首装默认（现为云服务）
+  useSettingsStore.setState({
+    updateSource: { kind: 'folder', path: null, baseUrl: null, mirrorPrefix: '' },
+  })
   useUpdatePromptStore.getState().clear()
+  useUpdateFlow.getState().reset()
 })
 
 afterEach(() => {
@@ -105,6 +118,32 @@ describe('presentCheckToast（检查结果全状态反馈）', () => {
     presentCheckToast(RESULT.upToDate)
     expect(toast.success).toHaveBeenCalledWith('当前已是最新版本')
   })
+
+  it('downloadAction：提示带「下载」短动作与 10 秒停留时长，点击进关于页并开始同一下载', async () => {
+    presentCheckToast(RESULT.newer, { downloadAction: true })
+    expect(toast.info).toHaveBeenCalledWith('发现新版本 0.1.1，可在更新源获取安装包', {
+      description: '修复若干问题',
+      duration: 10_000,
+      action: { label: '下载', onClick: expect.any(Function) },
+    })
+    const options = vi.mocked(toast.info).mock.calls[0]?.[1]
+    expect(options?.duration).toBe(10_000)
+    const action = options?.action
+    expect(action).toBeDefined()
+    action?.onClick()
+    expect(useAppStore.getState().settingsOpen).toBe(true)
+    expect(useAppStore.getState().settingsInitialNav).toBe('about')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(invokeMock).toHaveBeenCalledWith('download_update')
+  })
+
+  it('手动检查反馈默认不带「下载」动作与时长覆盖（发现新版已自动开始下载）', () => {
+    presentCheckToast(RESULT.newer)
+    expect(toast.info).toHaveBeenCalledWith('发现新版本 0.1.1，可在更新源获取安装包', {
+      description: '修复若干问题',
+    })
+    expect(vi.mocked(toast.info).mock.calls[0]?.[1]?.duration).toBeUndefined()
+  })
 })
 
 describe('scheduleStartupUpdateSweep（boot 扫场：反馈 / 续接 / 完成提示 / 自动检查）', () => {
@@ -114,10 +153,13 @@ describe('scheduleStartupUpdateSweep（boot 扫场：反馈 / 续接 / 完成提
     return vi.advanceTimersByTimeAsync(3000)
   }
 
-  it('有就绪包（上次「稍后」）：弹确认对话框并跳过自动检查（同版本会重复打扰）', async () => {
+  it('有就绪包（上次「稍后」）：弹确认对话框并对齐流程状态机，跳过自动检查', async () => {
     stagedImpl(STAGED.ready)
     await advance()
     expect(useUpdatePromptStore.getState().pending).toMatchObject({ version: '0.1.4' })
+    // 跨启动的就绪包与状态机对齐：点「稍后」后关于页有等待重启横幅可重开弹窗
+    expect(useUpdateFlow.getState().phase).toBe('ready')
+    expect(useUpdateFlow.getState().stagedVersion).toBe('0.1.4')
     expect(invokeMock).not.toHaveBeenCalledWith('check_updates')
   })
 
@@ -140,7 +182,7 @@ describe('scheduleStartupUpdateSweep（boot 扫场：反馈 / 续接 / 完成提
     expect(invokeMock).not.toHaveBeenCalledWith('check_updates')
   })
 
-  it('无残留：回落自动检查（受 autoCheckUpdates 开关控制）', async () => {
+  it('无残留：回落自动检查（受 autoCheckUpdates 开关控制，提示带「下载」动作）', async () => {
     useSettingsStore.setState({ autoCheckUpdates: { enabled: true } })
     stagedImpl(STAGED.none, RESULT.newer)
     await advance()
@@ -148,6 +190,8 @@ describe('scheduleStartupUpdateSweep（boot 扫场：反馈 / 续接 / 完成提
     expect(invokeMock).toHaveBeenCalledWith('check_updates')
     expect(toast.info).toHaveBeenCalledWith('发现新版本 0.1.1，可在更新源获取安装包', {
       description: '修复若干问题',
+      duration: 10_000,
+      action: { label: '下载', onClick: expect.any(Function) },
     })
 
     // 开关关闭：扫场照跑（就绪包续接不受控）但回落检查不发起

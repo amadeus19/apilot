@@ -78,7 +78,9 @@ export function CurlImportDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-lg" data-testid="curl-import-dialog">
+      {/* 内容容器裁剪兜底：网格轨道收缩防线失效时超宽内容不飘出弹窗
+          （本弹窗内无 Portal 下拉 / Popover，无被误裁对象） */}
+      <DialogContent className="overflow-hidden sm:max-w-lg" data-testid="curl-import-dialog">
         <DialogHeader>
           <DialogTitle>{t('editor.curlImportTitle')}</DialogTitle>
           <DialogDescription>{t('editor.curlImportDescription')}</DialogDescription>
@@ -88,7 +90,9 @@ export function CurlImportDialog({
             event.preventDefault()
             submit()
           }}
-          className="grid gap-3"
+          // 弹窗网格直接子项须可收缩（min-w-0）：内部也是一层 grid，文本域
+          // 的固有宽度贡献若不收敛会顶开内外两层网格轨道
+          className="grid min-w-0 gap-3"
         >
           <Textarea
             value={text}
@@ -99,9 +103,10 @@ export function CurlImportDialog({
             }}
             placeholder={t('editor.curlImportPlaceholder')}
             spellCheck={false}
-            // 基类随内容长高（field-sizing: content），封顶后转内部滚动：
-            // 长 curl 粘贴不撑高对话框
-            className="max-h-48 min-h-32 resize-none overflow-y-auto font-mono text-xs"
+            // 基类固有尺寸随内容增长（field-sizing: content）：max-w-full
+            // 压住固有宽度贡献，超宽行在框内换行不外溢；max-h-48 封顶高度
+            // 转内部滚动——长 curl 粘贴不撑破对话框
+            className="max-h-48 min-h-32 max-w-full resize-none overflow-y-auto font-mono text-xs"
             data-testid="curl-import-input"
             aria-label={t('editor.curlImportTitle')}
           />

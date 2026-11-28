@@ -246,7 +246,7 @@ export function ExtractEditor({
           </div>
         </>
       ) : (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex items-center gap-1.5">
             <p className="min-w-0 flex-1 text-micro text-muted-foreground">
               {t('workflows.extractBulkHint')}
@@ -276,9 +276,10 @@ export function ExtractEditor({
             onChange={(event) => setBulkText(event.target.value)}
             spellCheck={false}
             aria-label={t('workflows.extractBulkEdit')}
-            // 基类随内容长高（field-sizing: content），封顶后转内部滚动：
-            // 批量文本过长不撑高节点卡片
-            className="max-h-48 min-h-32 resize-none overflow-y-auto font-mono text-xs"
+            // 基类固有尺寸随内容增长（field-sizing: content）：max-w-full
+            // 压住固有宽度贡献，超宽行在框内换行不外溢；max-h-48 封顶高度
+            // 转内部滚动——批量文本过长不撑破节点卡片
+            className="max-h-48 min-h-32 max-w-full resize-none overflow-y-auto font-mono text-xs"
             data-testid="workflow-extract-bulk-textarea"
           />
         </div>
