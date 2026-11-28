@@ -268,4 +268,31 @@ export const settings = {
     'CLI workspace selection: with --workspace set, endpoint lookup, base_url, variables and auth all resolve from the selected workspace, so requests no longer hit the wrong target.',
   changelogV092Item5:
     "CLI body content type: when --body / --body-file overrides the request body, Content-Type automatically follows the endpoint's saved body type (an XML endpoint is no longer sent as plain text).",
+  // v0.9.3 entries share the release notes of this version (4 new: tab drag /
+  // entry URL candidates / parallel fetch / update progress, 3 improved: cloud
+  // update source / settings groups / removed endpoints, 3 fixed: file upload /
+  // bulk import / variables dialog); key order groups entries by badge type
+  changelogV093Date: '2026-11',
+  changelogV093Intro:
+    'Feature batch focused on workbench interaction, API sync and the update experience after v0.9.2.',
+  changelogV093Item1:
+    'Tab drag reorder: drag a tab to move it; the order is restored with the session.',
+  changelogV093Item2:
+    'Entry URL candidates: when importing services in bulk, click the icon at the left of the input to open the candidate list — pick one to fill the input, or add and remove entries; candidates are saved globally and kept after restart.',
+  changelogV093Item3:
+    'Parallel sync fetch: enable it under Settings › General › Sync to let the sync wizard fetch multiple services at once; the parallel fetch count can be set from 1 to 8 (default 4).',
+  changelogV093Item4:
+    'In-app update progress: once a new version is found it downloads automatically, with a ring showing the percentage, downloaded size, speed and time remaining; cancel while connecting or downloading, retry after a failure, then install or postpone when ready.',
+  changelogV093Item5:
+    'Update source defaults to the cloud: a fresh install uses the cloud update source and checks for updates automatically; change it under Settings › Developer › Update source. The startup update notice carries a Download action that starts the download.',
+  changelogV093Item6:
+    'Settings groups: Appearance and Language move into General, leaving six groups — General, Keybindings, HTTP, Backup, Developer and About.',
+  changelogV093Item7:
+    "Removed endpoints in sync: when a sync removes an endpoint, its open tabs close automatically; the endpoint's data and request history are kept.",
+  changelogV093Item8:
+    'File upload endpoints in sync: after syncing a multipart endpoint, the form-data envelope and its fields are filled in, the endpoint opens on the Body tab, and a file can be picked and sent directly.',
+  changelogV093Item9:
+    'Bulk import and sync fetch: entering an OpenAPI / Swagger document URL directly is now recognized correctly (it used to be mistaken for the site root); when the document URL returns a web page, the message says so plainly instead of showing a raw parsing error.',
+  changelogV093Item10:
+    'Bulk-add variables dialog: pasting long text no longer stretches the dialog; content scrolls inside.',
 } as const

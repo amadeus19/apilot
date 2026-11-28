@@ -25,7 +25,7 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
   historyDetail: [22, '8b8471fe7208f397'],
   keybindings: [9, '98848031ac38bcea'],
   response: [89, 'a3b28a6ea53629b9'],
-  settings: [206, '034958c1eb1f4ee2'],
+  settings: [218, '965c1a3747dfb7f5'],
   shell: [47, '372be7472a286fcb'],
   statusBar: [6, '89d24b7f5affa6cb'],
   sync: [60, '9db10521b341d227'],
@@ -333,8 +333,11 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
  * workspace 域增候选清单存储上限提示 importEntryCandidatesStorageFull
  * 一键（61→62）；
  * 总键 1211→1213。
+ * 0.9.3 changelog 定稿（2026-11-28）：settings 域增 0.9.3 卡的日期、导语
+ * 与十条条目共十二键（206→218）；
+ * 总键 1213→1225。
  */
-const TOTAL_KEYS = 1213
+const TOTAL_KEYS = 1225
 
 /** 与 core.ts lookup 同口径的叶子判定：string 或含 other 键的复数节点 */
 function walkKeys(node: unknown, prefix: string, out: string[]): void {
