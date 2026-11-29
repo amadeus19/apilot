@@ -270,4 +270,21 @@ export const settings = {
   changelogV093Item9:
     '批量导入与同步拉取：直接填写 OpenAPI / Swagger 文档地址也能正确识别（原先会被误判为站点首页）；文档地址返回网页时给出明确提示，不再显示底层解析错误。',
   changelogV093Item10: '批量新增变量弹窗：粘贴长文本不再撑出对话框，超出后内部滚动。',
+  // v0.9.4 条目与本版 release 说明同源；键序＝徽章分组排列
+  changelogV094Date: '2026-11',
+  changelogV094Intro:
+    '0.9.3 发布后补齐 CLI 工作流与工作空间命令，同步、更新下载与界面文案全面打磨。',
+  changelogV094Item1:
+    'CLI 工作流保存命令：workflow save 从 JSON 写回整图，文件路径、裸 JSON 与 data 对象三种形态均可；敏感行掩码保护，--show-secrets 放行。',
+  changelogV094Item2:
+    'CLI 工作空间列表命令：project list 输出工作空间概要与清单，当前空间带 * 标记；支持 --json 结构化输出。',
+  changelogV094Item3:
+    '同步排队可跳过：同步向导里排队中的服务可「跳过」，跳过行显示中性「已跳过」；重开向导会等上一次拉取退出再发起，不再抢跑。',
+  changelogV094Item4: '下载停滞提示：应用内更新下载停滞时隐藏剩余时间与速度，恢复推进后继续显示。',
+  changelogV094Item5:
+    '动效降级：系统开启「减少动态效果」时，入场动效全局降级——位移与缩放归零，保留淡入淡出。',
+  changelogV094Item6: '界面文案精简：全局界面文案更短、更准确，不再被截断。',
+  changelogV094Item7:
+    'urlencoded 同步信封：urlencoded 接口的请求体同步后按 urlencoded 形态生成，不再误铺 form-data；此前同步的接口不受影响。',
+  changelogV094Item8: '键值表格窄列滚动：键值编辑器在窄列下可横向滚动，值与说明列保底可读。',
 } as const

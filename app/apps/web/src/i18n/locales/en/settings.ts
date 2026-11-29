@@ -290,4 +290,25 @@ export const settings = {
     'Bulk import and sync fetch: entering an OpenAPI / Swagger document URL directly is now recognized correctly (it used to be mistaken for the site root); when the document URL returns a web page, the message says so plainly instead of showing a raw parsing error.',
   changelogV093Item10:
     'Bulk-add variables dialog: pasting long text no longer stretches the dialog; content scrolls inside.',
+  // v0.9.4 条目与本版 release 说明同源；
+  // 键序按徽章类型分组排列
+  changelogV094Date: '2026-11',
+  changelogV094Intro:
+    'This release adds CLI workflow and workspace commands, and polishes sync, update download and interface copy after v0.9.3.',
+  changelogV094Item1:
+    'CLI workflow save: workflow save writes a whole graph back from JSON; a file path, a bare JSON graph or a data object are all accepted; sensitive rows are mask-protected, with --show-secrets to reveal them.',
+  changelogV094Item2:
+    'CLI workspace list: project list prints a workspace summary and list, with * marking the current workspace; --json gives structured output.',
+  changelogV094Item3:
+    'Skippable sync queue: queued services in the sync wizard can be skipped, and skipped rows show a neutral "Skipped"; reopening the wizard waits for the previous fetch to exit before starting again, so it no longer races ahead.',
+  changelogV094Item4:
+    'Stalled download indicator: when an in-app update download stalls, the time remaining and speed are hidden; they come back once progress resumes.',
+  changelogV094Item5:
+    'Reduced motion: with the system\'s "reduce motion" setting on, entrance animations degrade across the app — movement and scaling drop to zero while fades are kept.',
+  changelogV094Item6:
+    'Shorter interface copy: interface copy across the app is shorter and more accurate, and is no longer truncated.',
+  changelogV094Item7:
+    'urlencoded sync envelope: after syncing a urlencoded endpoint, its request body is generated in urlencoded form instead of being laid out as form-data; endpoints synced before are not affected.',
+  changelogV094Item8:
+    'Key-value table narrow-column scroll: the key-value editor scrolls horizontally in narrow columns, keeping the value and description columns readable.',
 } as const
