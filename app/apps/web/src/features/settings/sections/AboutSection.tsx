@@ -96,7 +96,7 @@ const TYPE_BADGE_CLASS: Record<ChangelogType, string> = {
   fixed: 'bg-primary/10 text-primary',
 }
 
-/** 仓库相关外链（Phase 1 无部署域名，指向仓库路径约定） */
+/** 仓库相关外链：当前无部署域名，指向仓库路径约定 */
 const REPO_URL = 'https://github.com/amadeus19/Apilot2'
 const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE.txt`
 
@@ -117,7 +117,7 @@ export function AboutSection() {
       {/* 更新段（features/update）：状态机在 useUpdateFlow，本组件不感知 */}
       <UpdateSection />
 
-      {/* 许可 / 文档链接（外链占位：Phase 1 无部署域名，指向仓库路径约定） */}
+      {/* 许可 / 文档链接 */}
       <div className="mt-3 flex items-center gap-2 text-xs">
         <a
           href={LICENSE_URL}

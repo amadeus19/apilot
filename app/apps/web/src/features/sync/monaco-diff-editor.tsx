@@ -22,8 +22,8 @@ interface MonacoDiffEditorProps {
  * 的唯一 DiffEditor 装配，经调用方 React.lazy 懒加载（未展开明细不进任何
  * chunk；装配与主题 / 本地化引导沿 MonacoTextEditor 共享底座模式）。
  *
- * 呈现口径：双栏对照、行级高亮承载全列出语义
- * （未变行无高亮＝原「置灰」）；大 schema 的折叠与虚拟化由 Monaco 内建承担。
+ * 呈现口径：双栏对照、行级高亮承载全列出语义（未变行无高亮）；
+ * 大 schema 的折叠与虚拟化由 Monaco 内建承担。
  * 纯呈现面恒只读——两侧文本均来自契约行重建，无任何编辑通道。
  */
 export function MonacoDiffEditor({ original, modified, language, theme }: MonacoDiffEditorProps) {

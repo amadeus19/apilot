@@ -104,7 +104,7 @@ pub async fn check_reachable(path: &str) -> Result<(), AppError> {
 // —— 更新检查（读 manifest.json + 版本比较，不下载）——
 
 /// 清单平台条目（选型字段：file / size / sha256 / signature）。
-/// sha256 / signature 校验逻辑在下载安装期实现，本期仅随清单带出。
+/// sha256 / signature 校验逻辑在下载安装期实现，清单解析仅带出字段。
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ManifestPlatform {
@@ -140,7 +140,7 @@ struct Manifest {
     platforms: HashMap<String, ManifestPlatform>,
 }
 
-/// manifest 平台键按运行架构映射（双架构定案：Windows x64 与 ARM64 双写）。
+/// manifest 平台键按运行架构映射（Windows x64 与 ARM64 双写）。
 /// 纯函数便于表驱动测试；`current_platform_key` 包装运行时架构。
 fn platform_key_for(arch: &str) -> Option<&'static str> {
     match arch {
@@ -633,8 +633,6 @@ fn verify_and_stage(
     // 只可能留下 `.part` 截断文件，boot 扫场不识别该后缀，不再误报「更新就绪」。
     // 落盘命名经 StagedUpdate::from_version 统一构造：能落盘的包必然可被
     // boot 扫场识别与安装消费（清单版本非可暂存形态在此拒绝，不留永久残留）。
-    // 顺序仍为先校验后落盘：落盘后的 .exe 会被 Windows Defender 实时扫描短暂
-    // 独占，读回校验会撞 error 32；校验在内存字节上完成，落盘后无读回竞态。
     let staged = StagedUpdate::from_version(version)?;
     let final_path = staged.path;
     let part_path = std::env::temp_dir().join(StagedUpdate::part_file_name(version));
@@ -1559,15 +1557,14 @@ mod tests {
 
     #[tokio::test]
     async fn check_reports_not_configured_for_missing_path_or_cloud() {
-        // updateSource 键缺失已回退默认云端源（不再落 not_configured），配置
-        // 构造由 parse_update_source_variants 钉住；此处只断言仍按未配置引导
-        // 的形态
+        // updateSource 键缺失回退默认云端源（配置构造由 parse_update_source_variants
+        // 钉住）；此处只断言仍按未配置引导的形态
         // path 为空
         let r = check_for_update(Some(&serde_json::json!({"type": "local", "path": "  "})))
             .await
             .unwrap();
         assert_eq!(r.status, "not_configured");
-        // cloud 类型（本期未对接）按未配置引导
+        // 旧 type:"cloud" 形态数据按未配置引导
         let r = check_for_update(Some(&serde_json::json!({"type": "cloud", "path": null})))
             .await
             .unwrap();
@@ -1746,8 +1743,8 @@ mod tests {
 
     #[tokio::test]
     async fn download_requires_configured_source() {
-        // updateSource 键缺失已回退默认云端源（不再是错误出口），配置构造由
-        // parse_update_source_variants 钉住；此处只断言形态不完整的拒绝
+        // updateSource 键缺失回退默认云端源（配置构造由 parse_update_source_variants
+        // 钉住）；此处只断言形态不完整的拒绝
         // 云类型同样不下载
         let err = download_no_events(Some(&serde_json::json!({"type": "cloud", "path": null})))
             .await
@@ -2515,8 +2512,8 @@ mod tests {
             ),
             "https://p.io/https://github.com/amadeus19/apilot/releases/latest/download/pkg.exe"
         );
-        // 资产 URL：历史清单以完整 URL 填 file——取尾段文件名归一，不再拼出
-        // 畸形寻址 URL（曾因此 404）
+        // 资产 URL：历史清单以完整 URL 填 file——取尾段文件名归一，避免拼出
+        // 畸形寻址 URL
         assert_eq!(
             cloud_asset_url(
                 "https://github.com/amadeus19/apilot",

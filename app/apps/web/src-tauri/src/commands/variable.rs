@@ -1,6 +1,6 @@
 //! 变量域 IPC 命令（点分域前缀）：变量分类（CRUD / 激活切换）、变量
 //! （含 Secret 标记）、生效集合成、BaseUrl 候选清单；业务编排全部在
-//! services 层。invoke_handler 注册行由调度者统一挂载。
+//! services 层。
 
 use tauri::State;
 

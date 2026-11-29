@@ -73,7 +73,7 @@ pub const UPDATE_CLOUD_RETRY_BASE_DELAY_MS: u64 = 1_000;
 /// 429 Retry-After 响应头的封顶秒数（防异常大值把检查挂死）
 pub const UPDATE_CLOUD_RETRY_AFTER_CAP_SECS: u64 = 30;
 
-// —— 工作台领域（七表 CRUD，Phase 3）——
+// —— 工作台领域（七表 CRUD）——
 
 /// 领域实体名称长度上限（工作空间/服务/分类/接口标题共用，字节）：
 /// 桌面单用户场景 256 字节远超可读名称需求，防无界写入
@@ -130,7 +130,7 @@ pub const SSE_RING_BUFFER_BYTES: usize = 256 * 1024;
 /// 同时钉住内存峰值——一切缓冲有界
 pub const CLI_BODY_FILE_MAX_BYTES: usize = 16 * 1024 * 1024;
 
-// —— 同步域（拉取 / 快照，Phase 5）——
+// —— 同步域（拉取 / 快照）——
 
 /// 同步拉取 swagger 文档大小上限（超限按异常响应处理：拉全量前查
 /// Content-Length、下载中累计字节超限即断开——一切缓冲有界）

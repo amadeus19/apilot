@@ -60,7 +60,7 @@ export function StatusBar() {
   const appliedCount = Object.keys(useSyncWizardStore((s) => s.applyOutcomes)).length
   const sync = deriveSyncSegment(syncPhase, syncRuns, syncApplying, appliedCount)
 
-  // 固定段（唯一可点击段）：名称从当前空间工作流清单解析（与第五视图同源
+  // 固定段（唯一可点击段）：名称从当前空间工作流清单解析（与工作流视图同源
   // 同参查询）；固定 id 不在清单（被删自愈）＝解析不出名称，整段不渲染
   const workspaceId = current?.id ?? null
   const pinnedId = useSettingsStore((s) =>

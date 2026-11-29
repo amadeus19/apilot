@@ -23,7 +23,7 @@ export const history = {
   // 历史管理：行首 Checkbox 的无障碍标签
   selectRow: '选择该记录',
   // 状态芯片成词（取消 / 失败终态无状态码，以词代码）
-  statusCancelled: '取消',
+  statusCancelled: '已取消',
   statusFailed: '失败',
   // 底部状态栏（常驻）：三态全选框、已选计数、删除、历史总条数
   selectAllVisible: '全选',

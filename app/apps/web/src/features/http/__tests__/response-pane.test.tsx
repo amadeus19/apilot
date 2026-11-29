@@ -144,7 +144,7 @@ function seedEntry(
 describe('空态与状态行', () => {
   it('未发送：空态占位（发送后响应在此显示）', () => {
     render(<ResponsePane />)
-    expect(screen.getByText('发送请求后，响应将在此显示')).toBeInTheDocument()
+    expect(screen.getByText('发送请求后，响应将在此显示。')).toBeInTheDocument()
   })
 
   it('空态「发送请求」：草稿桥未登记时不发起；登记后经桥发送并落结果', async () => {

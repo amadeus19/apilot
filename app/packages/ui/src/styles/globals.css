@@ -152,16 +152,15 @@
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
   /* 状态语义色（扩展令牌，不随强调色变化）
-       浅色值经 WCAG AA 校验加深：success/get 0.55→0.53、warning 0.66→0.53，
-       对背景 ≥4.5:1（芯片小字基准）；warning 前景改白字（白字对实心面 5.36） */
+       浅色值经 WCAG AA 校验加深，对背景 ≥4.5:1（芯片小字基准）；
+       warning 前景用白字（白字对实心面 5.36） */
   --success: oklch(0.53 0.12 155);
   --success-foreground: oklch(0.985 0 0);
   --warning: oklch(0.53 0.13 70);
   --warning-foreground: oklch(0.985 0 0);
   /* 警示浅底（状态芯片形态：浅背景＋深字），派生口径同 method-*-bg */
   --warning-bg: color-mix(in oklab, var(--warning) 13%, white);
-  /* HTTP 方法语义色（六色恒定）；浅色按 ≥4.5:1 加深：
-       post 0.58→0.55、put 0.68→0.55（Known Tension 点名项） */
+  /* HTTP 方法语义色（六色恒定）；浅色按 ≥4.5:1 加深 */
   --method-get: oklch(0.53 0.12 155);
   --method-post: oklch(0.55 0.13 250);
   --method-put: oklch(0.55 0.13 75);

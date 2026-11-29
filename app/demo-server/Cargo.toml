@@ -1,4 +1,4 @@
-# 演示靶机（ADR-0008）：带 Swagger UI 的本地演示服务，兼作集成测试靶机。
+# 演示靶机：带 Swagger UI 的本地演示服务，兼作集成测试靶机。
 # 仅经 src-tauri [dev-dependencies] path 依赖引用，不进产品运行时依赖树。
 [package]
 name = "demo-server"
@@ -7,7 +7,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-# 版本组配对锁死（01 号调研）：axum ^0.8.4 ＋ utoipa 6.0.0 ＋ utoipa-swagger-ui 10.0.1
+# 版本组配对锁死：axum ^0.8.4 ＋ utoipa 6.0.0 ＋ utoipa-swagger-ui 10.0.1
 # ＋ utoipa-axum 0.3.0 成组取用，勿与 utoipa 5.x / swagger-ui 9.x 混用
 axum = { version = "0.8.4", features = ["multipart"] }
 # axum_extras：#[utoipa::path] 识别 axum 提取器（Query / Path / Json）

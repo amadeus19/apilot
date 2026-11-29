@@ -15,7 +15,7 @@ import type { WorkflowGraph } from './workflow-model'
 
 // —— DTO 类型（Rust 序列化形态镜像，camelCase） ——
 
-/** 工作流分组行（第五视图分组树行） */
+/** 工作流分组行（工作流视图分组树行） */
 export interface WorkflowGroupDto {
   id: string
   name: string
@@ -39,7 +39,7 @@ export interface WorkflowSummaryDto {
   groupId: string | null
   /** 最近一次执行终态（null＝未运行；清单行不呈现，随清单下发的元数据） */
   lastStatus: WorkflowLastStatus | null
-  /** 图内任一存变量节点开启分类写回（图配置判定非执行态，Rust 侧损坏图回落
+  /** 图内任一参数提取节点开启分类写回（图配置判定非执行态，Rust 侧损坏图回落
    * false；清单行不呈现，随清单下发的元数据） */
   hasWriteback: boolean
   updatedAt: string
@@ -113,7 +113,7 @@ export interface NodeExecutionDto {
   request?: NodeRequestDetailDto | null
   /** 请求节点的响应明细（状态码＋响应体掩码摘要；旧记录缺省为 null） */
   response?: NodeResponseDetailDto | null
-  /** 写回清单（存变量节点写回成功时逐条；值按条目敏感标记掩码） */
+  /** 写回清单（参数提取节点写回分支成功时逐条；值按条目敏感标记掩码） */
   writebacks?: WritebackEntryDto[]
   /** 断言结果（断言节点逐规则判定；期望 vs 实际） */
   assertions?: AssertionEntryDto[]

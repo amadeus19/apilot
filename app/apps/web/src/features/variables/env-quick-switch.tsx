@@ -106,7 +106,7 @@ export function EnvQuickSwitchControl({ workspaceId }: { workspaceId: string }) 
           {t('variables.quickSwitch.title')}
         </p>
         {categoriesQuery.isPending ? (
-          // 加载中渲染骨架占位，不渲染空态（防「暂无本空间分类」闪烁）
+          // 加载中渲染骨架占位，不渲染空态（防「当前工作空间暂无分类」闪烁）
           <div
             aria-hidden
             data-testid="env-quick-switch-skeleton"

@@ -770,7 +770,7 @@ export function EndpointEditor({ tab }: { tab: EndpointTabMeta }) {
   const phase = useResponseStore((s) => s.entries[tab.id]?.phase ?? 'idle')
 
   // 草稿 getter 桥（响应面板「流式」重放取当前防抖前草稿）：ref 承载最新
-  // 草稿供异步回调读取（不参与渲染输出，模板 1 写法）
+  // 草稿供异步回调读取（ref 只在 effect 与回调读写，不参与渲染输出）
   const draftRef = React.useRef(draft)
   React.useEffect(() => {
     draftRef.current = draft
@@ -839,8 +839,9 @@ export function EndpointEditor({ tab }: { tab: EndpointTabMeta }) {
   // response store 条目恢复 sending 态，耗时计时以条目 startedAt 续算。
 
   // 发送动作登记（发送命令 Ctrl+Enter 的路由终点）：ref 承载最新动作供
-  // 全局命令经桥异步读取（不参与渲染输出，模板 1 写法）；登记的动作与
-  // 发送按钮是同一函数——命令入口唯一，取消与草稿未就绪语义不复制
+  // 全局命令经桥异步读取（ref 只在 effect 与回调读写，不参与渲染输出）；
+  // 登记的动作与发送按钮是同一函数——命令入口唯一，取消与草稿未就绪
+  // 语义不复制
   const sendActionRef = React.useRef<() => void>(() => undefined)
   React.useEffect(() => {
     sendActionRef.current = () => void handleSendClick()

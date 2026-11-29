@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import { DetailContentColumn, DetailSectionCard } from "../display/detail-section-card"
 
-/** 基础渲染：卡头两形态与限宽列骨架（详情页拍板版式的结构不回归） */
+/** 基础渲染：卡头两形态与限宽列骨架（详情页版式的结构不回归） */
 describe("DetailSectionCard", () => {
   it("表单卡头（无 actions）：icon＋h2 标题，border-b 与卡体划界", () => {
     render(

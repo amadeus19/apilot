@@ -448,7 +448,7 @@ fn form_rows_applicable(kind: BodyEnvelopeKind, rows: &[KvRow]) -> bool {
 /// 旧纯文本嗅探回填、行为零变化。Content-Type 未显式设置时的默认仅服务 DX
 /// （信封按 kind、覆写按继承序、legacy 嗅探 JSON），显式头恒优先。
 ///
-/// 变量解析位置白名单（spec「变量域」）：params·headers 的值列 / body /
+/// 变量解析位置白名单：params·headers 的值列 / body /
 /// URL 逐段（路径模板、覆写值）；Key 列不解析；未命中原样保留。URL 次序＝
 /// 逐段先解析后组合：判绝对在解析后（`build_url` 收到的已是解析后模板，
 /// 解析结果以 http(s):// 开头即直发、绕过 BaseUrl）；工作空间 base_url 恒
@@ -1145,8 +1145,8 @@ mod tests {
         assert_eq!(send_with_body(r#"{"kind":"text"}"#), BodyKind::None);
     }
 
-    /// 旧纯文本读侧嗅探（迁移口径四分支）＋发送行为与信封化之前一致的对照
-    /// 断言（legacy 输入合成产物＝改造前口径：JSON→application/json，
+    /// 旧纯文本读侧嗅探（迁移口径四分支）＋发送行为对照
+    /// 断言（legacy 输入合成产物：JSON→application/json，
     /// XML 与普通文本→text/plain）。
     #[test]
     fn legacy_plain_text_sniffs_and_keeps_pre_envelope_behavior() {
@@ -1182,7 +1182,7 @@ mod tests {
 
         // 空（含纯空白）→ None
         assert_eq!(send_with_body("   "), BodyKind::None);
-        // 合法 JSON → Raw{application/json}（改造前口径）
+        // 合法 JSON → Raw{application/json}
         match send_with_body(r#"{"a":1}"#) {
             BodyKind::Raw {
                 bytes,
@@ -1193,12 +1193,12 @@ mod tests {
             }
             other => panic!("期望 Raw body，得到 {other:?}"),
         }
-        // XML → 嗅探回填 xml 分类，但发送仍 text/plain（改造前口径）
+        // XML → 嗅探回填 xml 分类，但发送仍 text/plain
         match send_with_body("<?xml version=\"1.0\"?><root/>") {
             BodyKind::Raw { content_type, .. } => assert_eq!(content_type, "text/plain"),
             other => panic!("期望 Raw body，得到 {other:?}"),
         }
-        // 其余 → Raw{text/plain}（改造前口径）
+        // 其余 → Raw{text/plain}
         match send_with_body("plain text") {
             BodyKind::Raw {
                 bytes,
@@ -1265,7 +1265,7 @@ mod tests {
         }
         assert_eq!(send_with_body(r#"{"kind":"none"}"#), BodyKind::None);
 
-        // legacy 纯文本在显式头下同样让位（信封化前后同语义）
+        // legacy 纯文本在显式头下同样让位
         match send_with_body("plain text") {
             BodyKind::Raw { content_type, .. } => assert_eq!(content_type, ""),
             other => panic!("期望 Raw body，得到 {other:?}"),
@@ -1661,7 +1661,7 @@ mod tests {
         assert_eq!(err.code, codes::HTTP_SYNTHESIS_INVALID);
     }
 
-    // —— 变量解析（spec「变量域」：位置白名单 / URL 次序 / Secret 清单）——
+    // —— 变量解析：位置白名单 / URL 次序 / Secret 清单 ——
 
     fn var(key: &str, value: &str, secret: bool) -> crate::domain::variable::EffectiveVariable {
         crate::domain::variable::EffectiveVariable {
@@ -1886,8 +1886,7 @@ mod tests {
         }
     }
 
-    /// 空变量集＝既有透传语义：`{{...}}` 原样出现在 URL 与值列（Phase 4
-    /// 「双括号透传」在变量域点亮后对空集保持不变）
+    /// 空变量集＝透传语义：`{{...}}` 原样出现在 URL 与值列
     #[test]
     fn empty_variable_set_keeps_passthrough_semantics() {
         let def = definition(HttpMethod::GET, "/a/{{var}}");

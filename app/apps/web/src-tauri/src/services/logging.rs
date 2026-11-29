@@ -4,9 +4,9 @@
 //! boot 期切换到自定义目录，重启生效语义）、内存环形缓冲
 //! （`MAX_LOG_ENTRIES` 封顶，诊断导出数据源）。
 //!
-//! **敏感值不落日志规则（先立后用）**：API Key / Token / Password /
+//! **敏感值不落日志规则**：API Key / Token / Password /
 //! Cookie / Secret / Authorization 头及其结构体字段，禁止以任何级别写入日志；
-//! 排查确需引用敏感值时只记录长度与前缀哈希。后续 code review 按此检查项执行。
+//! 排查确需引用敏感值时只记录长度与前缀哈希。
 //!
 //! 资源四问：WorkerGuard 存于 static 的 `Mutex<Option<_>>`，常驻期间 worker
 //! 每批事件后自行 flush；**显式 flush 唯一入口是 [`shutdown_flush`]（take guard
@@ -370,8 +370,8 @@ pub fn migrate_log_files(from: &Path, to: &Path) -> (usize, usize) {
 }
 
 /// 滚动日志文件清理：按文件名倒序保留 `MAX_LOG_FILES` 份，超限删旧。
-/// 启动时执行一次；周期清理待 TaskRegistry 落地后接入
-/// （每日一次即可，按日滚动一天至多新增一份）。
+/// 启动时执行一次；运行期由 `tasks::spawn_log_prune` 周期巡检复用
+/// （间隔 `LOG_PRUNE_INTERVAL_MS`；按日滚动一天至多新增一份）。
 /// 返回删除的文件数（测试断言用）。非 `apilot.log.*` 命名的文件不触碰。
 pub fn prune_old_logs(log_dir: &Path) -> usize {
     let entries = match fs::read_dir(log_dir) {

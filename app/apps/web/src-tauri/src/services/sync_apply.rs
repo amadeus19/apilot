@@ -10,16 +10,10 @@
 //!    Update 既有键更新 definition 打 `changed`；Unchanged 无变化行徽标
 //!    清空；Delete 库内存量键不在新文档 → 定义行直接删除（用户数据 /
 //!    置顶 / 历史不动）；
-//! 3. 参数与请求体静默对齐：params 行对齐文档参数集（补缺删多、已填值
-//!    不动），body 按定义侧请求体分流对齐——JSON 家族对齐文档 JSON 骨架
-//!    （补缺键、删骨架外键），form-data 接口（multipart 媒型声明或
-//!    Swagger 2.0 formData 参数配 multipart consumes / 双声明）铺 form-data
-//!    信封与 key 行，urlencoded 接口（urlencoded 媒型声明，含 Swagger 2.0
-//!    formData 参数配 urlencoded consumes）铺 urlencoded 信封（补缺删多，
-//!    已有值永不被覆盖、存量信封 kind 原样保留；Swagger 2.0 formData 参数
-//!    从 params 列归位 body 行，params 已填值随行迁移不丢）——对齐不进
-//!    diff 三组、不打徽标（变更判定只归快照比对）；**这是同步对用户数据表
-//!    的唯一写入路径**；
+//! 3. 参数与请求体静默对齐：文档参数与请求体按定义侧声明对齐用户数据
+//!    （补缺删多、已有值永不被覆盖，formData 参数归位 body 行）——对齐
+//!    不进 diff 三组、不打徽标（变更判定只归快照比对）；**这是同步对用户
+//!    数据表的唯一写入路径**（分流细节见 `apply` 内注释）；
 //! 4. 快照转正（仅全量应用＝无勾选集，或勾选集覆盖全部变更动作）：待
 //!    应用拉取滚动写入新代并清除暂存——与本事务同提交；部分应用不转正
 //!    （未勾选行的变更保持待应用，下次同步仍在清单）。
@@ -204,9 +198,11 @@ pub async fn apply(
     //    cookie）对齐用户数据 params 行（补缺＝空值行、删多、已填值/启停/
     //    标注不动）；body 按定义侧请求体分流——form-data 接口（multipart
     //    媒型声明或 Swagger 2.0 formData 参数配 multipart consumes / 双声明）
-    //    铺 form-data 信封与 key 行、urlencoded 接口（urlencoded 媒型声明）
-    //    铺 urlencoded 信封（formData 参数退出 params 列归位 body 行，params
-    //    已填值随行迁移，存量信封 kind 原样保留），JSON 家族与文档 JSON 骨架
+    //    铺 form-data 信封与 key 行、urlencoded 接口（urlencoded 媒型声明，
+    //    含 Swagger 2.0 formData 参数配 urlencoded consumes）铺 urlencoded
+    //    信封（补缺删多、已有值永不被覆盖；formData 参数退出 params 列归位
+    //    body 行，params 已填值随行迁移，存量信封 kind 原样保留），JSON 家族
+    //    与文档 JSON 骨架
     //    对齐（补缺键、删骨架外键、已有值永不被覆盖——装配层护栏）。对齐不
     //    进 diff 三组、不打徽标——变更判定只归快照比对；这是同步对用户数据
     //    表的唯一写入路径。
@@ -1283,8 +1279,7 @@ mod tests {
     }
 
     /// 部分应用不转正：已应用代不动、暂存保留——未勾选行的变更下次同步
-    /// 仍在清单（未采用的变更不得刷新快照；曾因「拉取即滚动」被永久
-    /// 遮蔽）；随后全量应用才转正到下一代。
+    /// 仍在清单（未采用的变更不得刷新快照）；随后全量应用才转正到下一代。
     #[tokio::test]
     async fn partial_apply_keeps_pending_until_full() {
         let pool = memory_pool().await;
@@ -1304,7 +1299,7 @@ mod tests {
         assert_eq!(outcome.added, 1);
 
         // 未转正：快照仍是代 1、暂存保留；diff 仍呈现全部变更（未勾选的
-        // orders 变化不遮蔽——用户报告缺陷的回归锚）
+        // orders 变化不遮蔽）
         let current = snapshot_repo::current(&pool, "s1").await.unwrap().unwrap();
         assert_eq!(current.generation, 1, "部分应用不滚代");
         assert!(
@@ -1806,8 +1801,7 @@ mod tests {
     // —— 多媒体类型择优与 body 信封铺底（对齐读写信封契约）——
 
     /// 四 JSON 媒型同现（Swashbuckle 产物形态，`application/*+json` 因字母序
-    /// 排最前）：首次 apply 铺出 body 信封（kind=json、text 含骨架示例值），
-    /// 不再因媒型择优缺失而全部跳过。
+    /// 排最前）：首次 apply 铺出 body 信封（kind=json、text 含骨架示例值）。
     #[tokio::test]
     async fn four_media_types_seed_envelope_body_on_first_apply() {
         let pool = memory_pool().await;

@@ -4,7 +4,7 @@ import * as http from 'node:http'
 import * as net from 'node:net'
 
 /**
- * Phase 5 同步域 E2E 全链路（ROADMAP 主线条目）：批量导入 → 首次全量入树 →
+ * 同步域 E2E 全链路：批量导入 → 首次全量入树 →
  * 改 fixture → 二次 diff → 应用 → 已移除删除与回归重导入。
  *
  * 链路数据收敛在「E2E 同步工作空间」（beforeAll 建立、afterAll 级联删除并
@@ -161,7 +161,7 @@ async function openWizardAndSyncAll(page: Page): Promise<void> {
   await expect(wizard).toBeVisible()
   // 选择段：勾选 fixture 服务（打开向导默认无勾选）
   await wizard.getByRole('checkbox', { name: FIXTURE_TITLE }).click()
-  await wizard.getByRole('button', { name: '开始同步 · 1 服务' }).click()
+  await wizard.getByRole('button', { name: '开始同步 · 1 个服务' }).click()
 }
 
 test.describe('Phase 5 同步 E2E 全链路', () => {

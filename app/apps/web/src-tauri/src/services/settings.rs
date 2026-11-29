@@ -78,8 +78,8 @@ impl SettingsCache {
     }
 }
 
-/// 精确键白名单：theme / locale / devMode / logLevel 为首批，
-/// logDir、updateSource 与 autoCheckUpdates 为后续追加；
+/// 精确键白名单：theme / locale / devMode / logLevel / logDir /
+/// updateSource / autoCheckUpdates；
 /// 工作台三键：当前工作空间、命令键位覆盖表（JSON 仅存覆盖项）、左栏宽度持久化
 const EXACT_KEYS: &[&str] = &[
     "theme",
@@ -113,7 +113,7 @@ const EXACT_KEYS: &[&str] = &[
     "importEntryUrlCandidates",
 ];
 
-/// 预留组前缀：`http.*`（写权限先放行，具体键语义由后续阶段定义）。
+/// 预留组前缀：`http.*`（写权限放行，键语义未定义）。
 /// 备份为手动导出 / 恢复的 IPC 动作，零设置键，不设预留前缀
 const RESERVED_PREFIXES: &[&str] = &["http."];
 
@@ -609,8 +609,8 @@ mod tests {
         assert_eq!(cache.snapshot().len(), 1);
     }
 
-    /// 已删预留前缀按未知键拒绝：备份为手动 IPC 动作零设置键，
-    /// editor / sync 组已移除；未来需要时再白名单加回
+    /// editor / sync 前缀不在白名单，写入按未知键拒绝
+    /// （备份为手动 IPC 动作，零设置键）
     #[tokio::test]
     async fn removed_reserved_prefix_keys_are_rejected() {
         let pool = memory_pool().await;

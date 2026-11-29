@@ -1,7 +1,6 @@
 /**
  * 同步向导的数据装配面（非组件文件：hook 与纯函数，直测面）。
- * 与组件文件分离是 `react/only-export-components` 零警告基线的要求
- * （08 号 `endpoint-doc-logic.ts` 先例）。
+ * 与组件文件分离是 `react/only-export-components` 零警告基线的要求。
  */
 
 import { useIpcQuery } from '@/services/ipc-query'

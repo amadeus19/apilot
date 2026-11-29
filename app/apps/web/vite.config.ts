@@ -6,7 +6,7 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // Tauri 组合配置（02 号调研 §1.7）
+  // Tauri 组合配置
   clearScreen: false,
   server: {
     port: 5173,

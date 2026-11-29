@@ -22,10 +22,10 @@ use crate::infrastructure::workflow_execution_repo;
 use crate::infrastructure::workflow_repo;
 use crate::infrastructure::workspace_repo;
 
-/// 工作流清单行 DTO（第五视图行渲染面；不含图）。
+/// 工作流清单行 DTO（工作流视图行渲染面；不含图）。
 /// groupId None＝未分组；lastStatus＝最近一次执行终态词（无记录＝None；
 /// running 过程态不入清单——在途态由事件流驱动；清单行不呈现，随清单
-/// 下发的元数据）；hasWriteback＝图内任一存变量节点开启分类写回（图配置
+/// 下发的元数据）；hasWriteback＝图内任一参数提取节点开启分类写回（图配置
 /// 判定非执行态，同为下发的元数据）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -288,7 +288,7 @@ fn push_misses(
 pub const EXPORT_FORMAT_VERSION: u32 = 1;
 
 /// 工作流导出文件（`.json`）完整形态：最小封皮＋图原样（节点＋边＋覆写＋
-/// 提取/存变量配置＋分类快照名）。导出落盘前图经 [`masked_graph_for_display`]
+/// 提取配置（含写回分支）＋分类快照名）。导出落盘前图经 [`masked_graph_for_display`]
 /// 读时脱敏投影——敏感覆写字面量替换为掩码，文件可直接分发；导入按封皮
 /// `schema_version` 做版本闸（高于当前支持 → 拒收）后走粘贴解析链。
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -415,7 +415,7 @@ pub async fn delete(pool: &SqlitePool, id: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-// —— 分组（第五视图分组树；组内成员随组删回落未分组） ——
+// —— 分组（工作流视图分组树；组内成员随组删回落未分组） ——
 
 /// 工作流分组 DTO。
 #[derive(Debug, Clone, Serialize)]

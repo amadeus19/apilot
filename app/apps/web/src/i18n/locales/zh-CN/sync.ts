@@ -20,7 +20,7 @@ export const sync = {
     selectAll: '全选',
     selectFooterCount: '已选 {selected} / {total} 个服务',
     noDocUrl: '无文档地址 · 不可同步',
-    startSync: '开始同步 · {count} 服务',
+    startSync: '开始同步 · {count} 个服务',
     // 拉取运行（活动面板呈现进行中的服务与总进度）
     runActivity: '正在拉取 · {name}',
     // 多个服务同时在途（并行编排）时的活动面板标题
@@ -38,7 +38,8 @@ export const sync = {
     runningCloseHint: '关闭将取消剩余拉取，不写入任何数据',
     // 全部跳过（拉取 / 对比失败的确认段呈现——不得误作「无变化」）
     allSkippedTitle: '所选服务本次全部跳过',
-    allSkippedHint: '无一服务成功拉取，本次未写入任何数据；请检查服务可达与文档地址后重新同步。',
+    allSkippedHint:
+      '本次没有服务完成拉取，未写入任何数据；可逐行重试，或检查服务与文档地址后重新同步。',
     retryButton: '重试',
     skippedSection: '拉取失败 · 可单独重试',
     // 确认段：统计页签（计数单点）与承诺条
@@ -70,7 +71,7 @@ export const sync = {
     // 新增轻定义卡
     lightCardLabel: '新接口',
     lightCardParams: '参数 {count}',
-    lightCardBodyKeys: '体键 {count}',
+    lightCardBodyKeys: '请求体键 {count}',
     lightCardResponses: '响应 {count}',
     // 已移除保留卡
     keepCardTitle: '用户数据原地保留',

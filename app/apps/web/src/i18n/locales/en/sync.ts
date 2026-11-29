@@ -1,13 +1,11 @@
 /**
- * Sync domain dictionary (en): wizard four-phase copy. Paired with the
- * zh-CN file — keep both sides in sync.
- * Params and request body are silently aligned inside the apply transaction
- * (fill missing, drop extra, never touch filled values); no verdict UI.
+ * 同步域字典（en）：向导四段文案。
+ * 参数与请求体在应用事务内静默对齐（补缺删多、已填值不动），无裁决交互面。
  */
 export const sync = {
   wizard: {
     title: 'Sync',
-    // Header top-right: last full-apply timestamp (local MM-DD HH:mm)
+    // 头部右上角：最近一次全量应用时刻（本地时区 MM-DD HH:mm）
     lastSyncedAt: 'Last sync {time}',
     description: 'Fetch service docs, compare with the snapshot, then apply confirmed changes',
     stepFetch: 'Fetch',
@@ -18,10 +16,10 @@ export const sync = {
     selectHint: 'Unselected services are skipped entirely this run',
     selectAll: 'Select all',
     selectFooterCount: '{selected} of {total} services selected',
-    noDocUrl: 'No doc URL · cannot sync',
+    noDocUrl: 'No document URL · cannot sync',
     startSync: 'Start sync · {count} services',
     runActivity: 'Fetching · {name}',
-    // Activity panel title while several services are in flight (parallel schedule)
+    // 多个服务同时在途（并行编排）时的活动面板标题
     runActivityParallel: 'Fetching in parallel · {count} in progress',
     runElapsed: 'elapsed',
     runQueued: 'Queued',
@@ -35,7 +33,7 @@ export const sync = {
     runningCloseHint: 'Closing cancels remaining fetches, nothing will be written',
     allSkippedTitle: 'Every selected service was skipped',
     allSkippedHint:
-      'No service was fetched successfully and nothing was written; check reachability and the doc URL, then sync again.',
+      'No service finished fetching this run and nothing was written; retry rows individually, or check the services and document URLs, then sync again.',
     retryButton: 'Retry',
     skippedSection: 'Failed fetches · retry individually',
     compareSelectedCount: '{checked} / {total} selected',

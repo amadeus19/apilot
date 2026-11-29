@@ -33,17 +33,17 @@ pub struct CliStatus {
     /// 探测到的 CLI 版本（拉起失败 / 超时 / 输出不可解析时为 `None`）
     pub version: Option<String>,
     /// 二进制可执行且版本与 GUI 同源（同 crate 双 bin 版本恒同，不一致只在
-    /// 被手工替换时出现）；`false`＝S6「CLI 二进制不可用」
+    /// 被手工替换时出现）；`false`＝CLI 二进制不可用
     pub binary_available: bool,
-    /// 安装目录是否为开发构建目录（cargo `target` 下）；`true`＝S7 警示
+    /// 安装目录是否为开发构建目录（cargo `target` 下）；`true`＝开发构建警示
     pub is_dev_build: bool,
     /// 本安装目录是否在用户 PATH（开关显示态的唯一来源）
     pub registered: bool,
     /// 终端解析到的 `apilot.exe` 所在目录（已展开 `%VAR%`）；`None`＝未命中
     pub resolved_dir: Option<String>,
-    /// 遮蔽目录：解析命中的不是本目录时为该目录（S3 / S4），否则 `None`
+    /// 遮蔽目录：解析命中的不是本目录时为该目录（命令被遮蔽），否则 `None`
     pub shadowed_by: Option<String>,
-    /// 残留：用户 PATH 中本目录之外、解析顺序在后的含 `apilot.exe` 条目（S5）
+    /// 残留：用户 PATH 中本目录之外、解析顺序在后的含 `apilot.exe` 条目
     pub stale_dirs: Vec<String>,
 }
 
@@ -105,7 +105,7 @@ pub async fn status() -> Result<CliStatus, AppError> {
 }
 
 /// 注入形态（单测用）：注册表接缝、安装目录、版本探测结果、环境变量查值与
-/// 文件存在性探针全部可替换——S1–S7 各态在此以纯装配锁定。
+/// 文件存在性探针全部可替换——全部状态形态在此以纯装配锁定。
 pub(crate) fn status_with(
     registry: &dyn PathRegistry,
     install_dir: &Path,
@@ -366,7 +366,7 @@ mod tests {
         assert_eq!(parse_version_output(b"   \n"), None);
     }
 
-    // —— 状态聚合 S1–S7 ——
+    // —— 状态聚合 ——
 
     #[test]
     fn s1_normal_registered_resolves_own_binary_ok() {

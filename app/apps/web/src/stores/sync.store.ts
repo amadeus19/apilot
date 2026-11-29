@@ -41,7 +41,7 @@ import { useTabsStore } from '@/stores/tabs.store'
 /** 向导段位 */
 export type SyncWizardPhase = 'select' | 'running' | 'compare' | 'done'
 
-/** 单服务的拉取运行态（skipped＝拉取或对比失败，本次跳过） */
+/** 单服务的拉取运行态（skipped＝拉取或对比失败、用户取消或跳过三种落定的统称，来源经 cancelled / skippedByUser 区分） */
 export interface ServiceRunState {
   status: 'queued' | 'fetching' | 'diffing' | 'ok' | 'skipped'
   errorMessage?: string
@@ -133,12 +133,10 @@ let runEpoch = 0
  *  发起（直接发起会撞 Rust 侧任务登记的同键冲突）；promise 落定即移除 */
 const inFlightFetches = new Map<string, Promise<unknown>>()
 
-/** 等待同服务旧在途拉取退出的上限（超时则照常发起、让错误如实呈现；与
- *  Rust 发送路径等待旧任务清键的上限同值） */
+/** 等待同服务旧在途拉取退出的上限；与 Rust 发送路径等待旧任务清键的上限同值 */
 const ABSORB_WAIT_MS = 2000
 
-/** 等待同服务的旧在途拉取落定（无论成败都视为已退出）。等待有上限：超时
- *  不阻塞本轮，新拉取照常发起、由 IPC 错误如实呈现 */
+/** 等待同服务的旧在途拉取落定（无论成败都视为已退出）；超时不阻塞本轮，照常发起、由 IPC 错误如实呈现 */
 async function absorbPreviousFetch(serviceId: string): Promise<void> {
   const previous = inFlightFetches.get(serviceId)
   if (!previous) return

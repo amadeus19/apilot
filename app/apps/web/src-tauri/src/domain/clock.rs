@@ -4,7 +4,7 @@
 //! 内存态时间戳（探测完成时刻等，不落库）经本模块生成，格式与 SQL 侧
 //! 对齐为 UTC RFC3339。不引入 chrono / time 依赖（技术白名单护栏）。
 
-/// 当前时刻 RFC3339 UTC（秒精度，如 `2026-10-13T06:12:34Z`）。
+/// 当前时刻 RFC3339 UTC（秒精度）。
 pub fn now_rfc3339() -> String {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -43,7 +43,6 @@ mod tests {
 
     #[test]
     fn civil_from_days_known_date() {
-        // 2026-10-05 对应 Unix 天数 20731（Python datetime 对账）
         assert_eq!(civil_from_days(20_731), (2026, 10, 5));
         assert_eq!(civil_from_days(0), (1970, 1, 1));
     }

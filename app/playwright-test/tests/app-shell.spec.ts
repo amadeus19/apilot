@@ -14,7 +14,7 @@ test.describe('Phase 1 App Shell E2E', () => {
     await expect(banner.getByRole('button', { name: '最小化' })).toBeVisible()
     await expect(banner.getByRole('button', { name: '关闭' })).toBeVisible()
     // 收展钮常驻，不依赖悬浮替换（对鼠标用户恒定可见）
-    const panelToggle = banner.getByRole('button', { name: '收展左栏面板' })
+    const panelToggle = banner.getByRole('button', { name: '收起或展开左栏面板' })
     // 冷启动（cargo/vite 首次编译）时交互就绪可能越过默认 5s，放宽此断言窗口
     await expect(panelToggle).toBeVisible({ timeout: 15_000 })
     // 点击收展钮收起面板，Ctrl+B 恢复；图标栏常驻不受影响
@@ -28,7 +28,7 @@ test.describe('Phase 1 App Shell E2E', () => {
     await page.keyboard.press('Control+b')
     // Ctrl+B 恢复后左栏内容可见（树视图搜索框任何状态下都渲染；
     // 树空态细节由 workbench 场景一在受控 E2E 空间断言，此处库中有真实数据不假设为空）
-    await expect(page.getByRole('searchbox', { name: '搜索接口' })).toBeVisible()
+    await expect(page.getByRole('searchbox', { name: '搜索接口…' })).toBeVisible()
     // 左栏四视图（图标栏 nav：接口树 / 请求历史 / 变量树 / 工作空间清单）
     const nav = page.getByRole('navigation', { name: '左栏视图' })
     await expect(nav.getByRole('button', { name: '接口树' })).toBeVisible()
@@ -38,7 +38,7 @@ test.describe('Phase 1 App Shell E2E', () => {
     await expect(nav.getByRole('button', { name: '变量树' })).toBeVisible()
     await expect(nav.getByRole('button', { name: '工作空间清单' })).toBeVisible()
     // 状态栏回显（工作空间段随当前空间联动非空；版本号真实渲染）。同步段
-    // 无会话不渲染、任务段已废弃不渲染（恒 0 的无信息占位）——均断言不存
+    // 无会话不渲染、任务段不渲染（恒 0 的无信息占位）——均断言不存
     // 在而非仅隐藏，防误加回
     await expect(page.getByTestId('statusbar-workspace')).toContainText(/\S/)
     await expect(page.getByTestId('statusbar-sync')).toHaveCount(0)

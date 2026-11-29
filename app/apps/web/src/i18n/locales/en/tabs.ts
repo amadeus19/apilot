@@ -1,5 +1,5 @@
 /**
- * Workbench tabs (tabs store).
+ * 工作台标签页（tabs store 消费）。
  */
 export const tabs = {
   workspaceSettingsTitle: 'Workspace settings',

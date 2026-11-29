@@ -4,7 +4,7 @@ import * as http from 'node:http'
 import * as net from 'node:net'
 
 /**
- * Phase 6 工作流 E2E 全链路：批量导入 → 同步入树 → 新建工作流（节点拖入＋
+ * 工作流 E2E 全链路：批量导入 → 同步入树 → 新建工作流（节点拖入＋
  * 接口树拖入＋连线）→ 参数提取与存变量写回（掩码呈现）→ 断言链
  * （F5 passed → 改坏断言失败定位 → 恢复）→ 取消在途 → 删除接口失效
  * 呈现（确认框引用清单）→ 同步回归自动恢复 → 跨空间复制粘贴解析报告。
@@ -134,7 +134,7 @@ function treeRow(page: Page, name: string) {
   return page.getByRole('treeitem').filter({ hasText: name })
 }
 
-/** 工作流视图行（第五视图 treeitem） */
+/** 工作流视图行（treeitem） */
 function workflowRow(page: Page, name: string) {
   return page.getByTestId('workflows-view').getByRole('treeitem').filter({ hasText: name })
 }
@@ -277,7 +277,7 @@ async function expectValidationCleared(page: Page): Promise<void> {
   }
 }
 
-/** 第五视图新建工作流（新建 ▾ 菜单 → 命名 → 创建后编辑 Tab 自动打开） */
+/** 工作流视图新建工作流（新建 ▾ 菜单 → 命名 → 创建后编辑 Tab 自动打开） */
 async function createWorkflow(page: Page, name: string): Promise<void> {
   await page.getByTestId('workflows-new-menu').click()
   await page.getByTestId('workflows-menu-create').click()
@@ -331,7 +331,7 @@ async function openWizardAndSyncAll(page: Page) {
   const wizard = page.getByTestId('sync-wizard')
   await expect(wizard).toBeVisible()
   await wizard.getByRole('checkbox', { name: SERVICE_TITLE }).click()
-  await wizard.getByRole('button', { name: '开始同步 · 1 服务' }).click()
+  await wizard.getByRole('button', { name: '开始同步 · 1 个服务' }).click()
   return wizard
 }
 
@@ -553,7 +553,7 @@ test.describe('Phase 6 工作流 E2E 全链路', () => {
     // 子串，不再单独断言）
     await expect(executionRow(page, '参数提取')).toContainText('tokenType')
 
-    // 第五视图行＝干净行（名称＋行内运行钮；历史结果不落行）
+    // 工作流视图行＝干净行（名称＋行内运行钮；历史结果不落行）
     await navButton(page, '工作流').click()
     const loginRow = workflowRow(page, WF_LOGIN)
     await expect(loginRow).toBeVisible()
@@ -583,7 +583,7 @@ test.describe('Phase 6 工作流 E2E 全链路', () => {
     appPage,
   }) => {
     const page = appPage
-    // 场景三结束在变量配置页，先回第五视图
+    // 场景三结束在变量配置页，先回工作流视图
     await navButton(page, '工作流').click()
     await expect(page.getByTestId('workflows-view')).toBeVisible()
     // 断言链单链：开始 → 请求 → 断言 → 结束（断言的直接上游必须是请求节点，
@@ -636,7 +636,7 @@ test.describe('Phase 6 工作流 E2E 全链路', () => {
       '期望 418 · 实际 200',
     )
 
-    // 第五视图行点击＝打开编辑 Tab；执行面板回看最近失败记录
+    // 工作流视图行点击＝打开编辑 Tab；执行面板回看最近失败记录
     await navButton(page, '工作流').click()
     await workflowRow(page, WF_ASSERT).click()
     await expect(executionRow(page, '断言')).toHaveAttribute('data-status', 'failed')
@@ -658,7 +658,7 @@ test.describe('Phase 6 工作流 E2E 全链路', () => {
 
   test('场景五：行内一键运行与取消在途——慢链停止后留 cancelled 痕', async ({ appPage }) => {
     const page = appPage
-    // 场景四结束在断言链编辑器，先回第五视图
+    // 场景四结束在断言链编辑器，先回工作流视图
     await navButton(page, '工作流').click()
     await expect(page.getByTestId('workflows-view')).toBeVisible()
     // 搭一条慢链：开始 → 延时 30s → 结束（取消语义不打真实慢请求）

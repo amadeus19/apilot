@@ -78,7 +78,7 @@ pub struct NodeExecutionRecord {
     pub duration_ms: Option<i64>,
     pub error_code: Option<String>,
     pub error_message: Option<String>,
-    /// 节点产物摘要（参数提取取到的值、存变量落键的摘要）。输出面口径：
+    /// 节点产物摘要（参数提取取到的值、断言通过计数、条件命中分支）。输出面口径：
     /// 按名单式敏感口径投影——JSONPath 产物按路径尾段键名（或 Secret 消费
     /// 值回显）判定敏感才掩码，非敏感产物明文呈现；整包文本产物保守掩码；
     /// 状态码等天然非敏感产物原样呈现。明文值只在执行内变量上下文流转，
@@ -92,7 +92,7 @@ pub struct NodeExecutionRecord {
     /// 请求节点的响应明细（状态码＋响应体掩码摘要）。旧记录回落 None。
     #[serde(default)]
     pub response: Option<NodeResponseDetail>,
-    /// 写回清单（存变量节点写回成功时逐条记录；值按条目敏感标记掩码）
+    /// 写回清单（参数提取节点写回分支成功时逐条记录；值按条目敏感标记掩码）
     #[serde(default)]
     pub writebacks: Vec<WritebackEntry>,
     /// 断言结果（断言节点逐规则判定；期望 vs 实际）

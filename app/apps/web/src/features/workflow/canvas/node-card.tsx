@@ -88,7 +88,7 @@ function useSessionNodeContent(id: string, fallback: WorkflowNode): WorkflowNode
 }
 
 /**
- * 工作流节点卡片（11 类共用壳，kind 驱动图标、标题条分组色与配置编辑面）：
+ * 工作流节点卡片（10 类共用壳，kind 驱动图标、标题条分组色与配置编辑面）：
  * Postman Flow 式「配置即节点内容」——名称在标题条内双击编辑，配置编辑面
  * 直接铺在卡片里（不再有右侧属性面板），卡片本身就是配置与状态的唯一落点。
  *
@@ -99,7 +99,7 @@ function useSessionNodeContent(id: string, fallback: WorkflowNode): WorkflowNode
  * （方法与路径留痕恒可见，区别于待绑定态）；响应状态码进标题条行尾。
  * Handle 拓扑：开始只有右出口、结束只有左入口、条件节点每个分支＋Default
  * 各一出口（Handle id＝分支 id / DEFAULT，与边 label 对齐）、其余双侧。
- * 执行期视觉：右上角状态徽标＋整卡着色 (success / running 脉冲 / 弱化 / 错误色)，
+ * 执行期视觉：右上角状态徽标＋整卡着色 (passed / running 脉冲 / 弱化 / 错误色)，
  * 条件节点执行通过后附加「✓ 表达式 → 分支」摘要行；状态源为执行事件 store，
  * 纯渲染不轮询。失效态为校验解析的派生态（经 context 注入），不落库。
  */

@@ -595,7 +595,7 @@ mod tests {
         );
         assert_eq!(list_global_categories(&pool).await.unwrap().len(), 2);
         assert_eq!(count_workspace_categories(&pool, "w1").await.unwrap(), 1);
-        // 空间分类与全局分类同名允许并存（spec DDL 无 UNIQUE 约束）
+        // 空间分类与全局分类同名允许并存（同名无 UNIQUE 约束）
         let same_name = insert_category(
             &pool,
             &NewVariableCategory {

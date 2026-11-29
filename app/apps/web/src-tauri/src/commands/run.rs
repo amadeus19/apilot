@@ -39,7 +39,12 @@ pub async fn run_list(
     let db = state.db.as_ref().map_err(Clone::clone)?;
     let workspace_id = workspace::resolve_current_id(&db.pool, &db.cache)
         .await?
-        .ok_or_else(|| AppError::new(crate::error::codes::WORKSPACE_NOT_FOUND, "no workspace"))?;
+        .ok_or_else(|| {
+            AppError::new(
+                crate::error::codes::WORKSPACE_NOT_FOUND,
+                "no workspace exists",
+            )
+        })?;
     let page = page.unwrap_or(1).max(1);
     let page_size = page_size.unwrap_or(50).clamp(1, HISTORY_PAGE_MAX);
     let rows = run_repo::list(
@@ -128,6 +133,11 @@ pub async fn run_clear(state: State<'_, AppState>) -> Result<u64, AppError> {
     let db = state.db.as_ref().map_err(Clone::clone)?;
     let workspace_id = workspace::resolve_current_id(&db.pool, &db.cache)
         .await?
-        .ok_or_else(|| AppError::new(crate::error::codes::WORKSPACE_NOT_FOUND, "no workspace"))?;
+        .ok_or_else(|| {
+            AppError::new(
+                crate::error::codes::WORKSPACE_NOT_FOUND,
+                "no workspace exists",
+            )
+        })?;
     run_repo::delete_all_in_workspace(&db.pool, &workspace_id).await
 }

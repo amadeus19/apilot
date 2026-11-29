@@ -1,6 +1,6 @@
 //! 归一层：Swagger 2.0 与 OpenAPI 3.x → 统一内部模型。
 //!
-//! 选型定案：`openapiv3-extended` 作唯一解析依赖，3.0 走 crate 的
+//! 解析选型：`openapiv3-extended` 作唯一依赖，3.0 走 crate 的
 //! v3 模型、2.0 走 `v2` feature 模型，两个方向各自映射到 [`UnifiedDoc`]；
 //! crate 自带的 `upgrade()`（2.0→3.0）会丢 v2 的 example 等字段，不采用。
 //!
@@ -1059,15 +1059,13 @@ mod tests {
     }
 
     /// 靶机真文档（utoipa 生成的 OpenAPI 3.2.0）可归一——版本矩阵 3.x 全系
-    /// 纳入的回归锚。曾因版本判定只认 `3.0` 前缀把 demo-server 文档拒为
-    /// SYNC_BAD_SWAGGER，首次同步全跳过且被前端误呈现为「无变化」。
+    /// 纳入的回归锚。
     #[test]
     fn utoipa_openapi32_document_normalizes() {
         let doc = normalize(UTOIPA_OPENAPI32_FIXTURE).unwrap();
         assert_eq!(doc.operations.len(), 17, "17 个操作全部产出");
         assert!(doc.operations.iter().all(|op| !op.title.is_empty()));
-        // title＝靶机注解的中文接口名，不带方法前缀（方法由树行徽章承载，
-        // 曾整树呈现「GET /api/xxx」形态）
+        // title＝靶机注解的中文接口名，不带方法前缀（方法由树行徽章承载）
         assert!(doc.operations.iter().all(|op| {
             !["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]
                 .iter()
@@ -1259,7 +1257,7 @@ mod tests {
         );
     }
 
-    /// trace 不在方法七选内（2025-09-27 裁定）：v3 文档的 trace operation 跳过。
+    /// trace 不在方法七选内：v3 文档的 trace operation 跳过。
     #[test]
     fn trace_method_is_skipped() {
         let raw = r##"{"openapi":"3.0.1","info":{"title":"t","version":"1"},

@@ -23,7 +23,7 @@ pub(crate) struct SuccessEnvelope<'a, T> {
 }
 
 /// 输出选项（全局旗标）：输出模式与脱敏放行。
-/// `show_secrets` 由 `api get` / `api run` / `workflow get` 消费，本层只承载。
+/// `show_secrets` 由 `api get` / `api run` / `workflow get` / `workflow save` 消费，本层只承载。
 pub(crate) struct Output {
     json: bool,
     show_secrets: bool,
@@ -34,7 +34,7 @@ impl Output {
         Self { json, show_secrets }
     }
 
-    /// 脱敏放行开关（`api get` / `api run` / `workflow get` 消费；
+    /// 脱敏放行开关（`api get` / `api run` / `workflow get` / `workflow save` 消费；
     /// `workflow run` 输出为写时掩码，不受此开关影响）。
     pub(crate) fn show_secrets(&self) -> bool {
         self.show_secrets
@@ -126,8 +126,8 @@ fn write_json<W: Write, E: serde::Serialize>(w: &mut W, envelope: &E) {
     let _ = w.flush();
 }
 
-/// 无边框空格对齐表格：列宽取各列显示宽度最大值；行数为零＝仅表头
-/// 空行集＝仅表头（空表语义）。行短于表头以空串补位，超长列忽略。
+/// 无边框空格对齐表格：列宽取各列显示宽度最大值；行集为空＝仅表头（空表语义）。
+/// 行短于表头以空串补位，超长列忽略。
 fn write_table<W: Write>(w: &mut W, headers: &[&str], rows: &[Vec<String>]) {
     let widths: Vec<usize> = headers
         .iter()

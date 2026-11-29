@@ -202,7 +202,7 @@ export function ResponsePane() {
   const collapsed = useAppStore((s) => s.responseCollapsed)
   const activeTab = useTabsStore(selectActiveTab)
   // 「存为变量」的写入目标空间（响应面板只在 endpoint Tab 呈现，工作空间
-  // 恒有 current；无 current 的防御态＝不出存变量按钮）
+  // 恒有 current；无 current 的防御态＝不出「存为变量」入口）
   const currentWorkspaceId =
     useWorkspacesQuery().data?.items.find((item) => item.isCurrent)?.id ?? null
   const tabId = activeTab?.kind === 'endpoint' ? activeTab.id : null

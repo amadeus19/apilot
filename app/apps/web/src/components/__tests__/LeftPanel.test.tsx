@@ -230,7 +230,7 @@ describe('主区上下分栏接线', () => {
 
     // 折叠语义镜像：折叠态＝状态行条带，点击展开（imperative）
     invokeMock.mockClear()
-    expect(screen.getByText('发送请求后，响应将在此显示')).toBeInTheDocument()
+    expect(screen.getByText('发送请求后，响应将在此显示。')).toBeInTheDocument()
     act(() => {
       panelApi('response-panel')!.collapse()
     })
@@ -246,7 +246,7 @@ describe('主区上下分栏接线', () => {
       fireEvent.click(screen.getByRole('button', { name: '展开响应区' }))
     })
     expect(useAppStore.getState().responseCollapsed).toBe(false)
-    expect(screen.getByText('发送请求后，响应将在此显示')).toBeInTheDocument()
+    expect(screen.getByText('发送请求后，响应将在此显示。')).toBeInTheDocument()
     vi.unstubAllGlobals()
   })
 })
@@ -311,7 +311,7 @@ describe('左栏搜索防抖（输入停顿 ~150ms 才提交过滤）', () => {
       expect(screen.getAllByTestId('history-row')).toHaveLength(3)
     })
 
-    const input = screen.getByLabelText('搜索请求历史')
+    const input = screen.getByLabelText('搜索请求历史…')
     fireEvent.change(input, { target: { value: 'users' } })
     // 草稿即时回显；防抖窗口内列表未过滤
     expect(input).toHaveValue('users')
@@ -336,7 +336,7 @@ describe('左栏搜索防抖（输入停顿 ~150ms 才提交过滤）', () => {
       await vi.advanceTimersByTimeAsync(0)
     })
 
-    const input = screen.getByLabelText('搜索请求历史')
+    const input = screen.getByLabelText('搜索请求历史…')
     fireEvent.change(input, { target: { value: 'zzz' } })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(150)

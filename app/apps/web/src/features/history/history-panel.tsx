@@ -44,7 +44,7 @@ import { relativeTimeParts } from './relative-time'
  * （GUI 与 CLI 来源同现）＋子串搜索过滤＋点击行打开单例历史详情 Tab＋刷新
  * 双保险（窗口聚焦桥接见 focus-bridge；手动刷新按钮在搜索行）。
  *
- * 列表形态（用户裁定）：不分组，纯时间倒序平铺。行＝常驻 Checkbox＋双行
+ * 列表形态：不分组，纯时间倒序平铺。行＝常驻 Checkbox＋双行
  * 信息（首行＝source 芯片＋方法徽章＋路径＋状态芯片；次行＝耗时 · 相对时间
  * · 接口名），行点击只打开详情——勾选唯一入口是行首 Checkbox（点击行、
  * Ctrl/Shift 修饰键都不改勾选）。
@@ -59,7 +59,7 @@ import { relativeTimeParts } from './relative-time'
  * 就聚焦哪个，不切换视图。搜索行容器与 LeftPanel 同款（p-2、无分隔线），
  * 四视图切用时搜索框同位不位移。
  *
- * 分页形态（用户裁定）：页容量 50＋「加载更多」按钮追加下一页，**不引入
+ * 分页形态：页容量 50＋「加载更多」按钮追加下一页，**不引入
  * 虚拟列表**——run_records 封顶修剪（1000 行量级）下成立；若未来历史量级
  * 放宽到万级，需重新评估滚动虚拟化。
  *
@@ -68,7 +68,7 @@ import { relativeTimeParts } from './relative-time'
  * 焦点重取、手动刷新对任意已加载页统一生效；「加载更多」只追加页数，翻页
  * 进度是空间的伴生态，切空间即归位。
  * 删除成功同样失效该前缀（全页重取，跨页选中删除后无幽灵行）。
- * 刷新指示仅首屏初次加载旋转；空列表空态带「去发送第一个请求」CTA
+ * 刷新指示仅首屏初次加载旋转；空列表空态带「发送第一个请求」CTA
  * （激活已有接口 Tab，无 Tab 时聚焦接口树）。
  */
 
@@ -295,7 +295,7 @@ export function HistoryPanel({
     void queryClient.invalidateQueries({ queryKey: httpKeys.historyRoot() })
   }
 
-  // —— 空态 CTA「去发送第一个请求」：已有接口 Tab 时激活之（用户回到
+  // —— 空态 CTA「发送第一个请求」：已有接口 Tab 时激活之（用户回到
   // 工作台按发送），否则聚焦左栏接口树（从树里选 / 建接口）—— 都取现有
   // 能力，点击时即时读 store（非渲染期求值） ——
   const goSendFirstRequest = () => {

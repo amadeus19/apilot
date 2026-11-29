@@ -41,7 +41,7 @@ import { REDACT_MASK, type WorkflowGraph } from './workflow-model'
 import { nodeDisplayName } from './canvas/node-meta'
 
 /**
- * 工作流对话框组（新建 / 重命名 / 删除确认 / 导入报告）：左栏第五视图
+ * 工作流对话框组（新建 / 重命名 / 删除确认 / 导入报告）：左栏工作流视图
  * 单点消费，按会话挂载——关闭即卸载弃草稿。新建成功回调带新建实体（调用方
  * 决定打开编辑 Tab）；重命名与删除的缓存同步（清单失效 / Tab 关闭）由调用方
  * mutation 承担，本文件只做表单与确认交互。

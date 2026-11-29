@@ -131,7 +131,7 @@ export function NodePicker(props: NodePickerProps) {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs font-medium">{label}</span>
-                      <span className="block truncate text-micro text-muted-foreground">
+                      <span className="block text-micro break-words text-muted-foreground">
                         {t(NODE_DESC_KEYS[kind])}
                       </span>
                     </span>

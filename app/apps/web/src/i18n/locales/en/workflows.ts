@@ -1,9 +1,9 @@
 /**
- * Workflow domain copy (fifth view / canvas editor / dialogs).
- * "Workflow" and "Join" are untranslated domain names.
+ * 工作流域文案（工作流视图 / 画布编辑器 / 对话框）。
+ * 「Workflow」「Join」为领域名，恒不翻译。
  */
 export const workflows = {
-  // Fifth view
+  // 工作流视图
   emptyTitle: 'No workflows yet',
   emptyDescription:
     'Create a workflow to wrap a repeated sequence of API calls into one-click execution.',
@@ -32,16 +32,16 @@ export const workflows = {
   copiedToast: 'Workflow "{name}" copied; switch workspaces to paste',
   pasteDisabledHint: 'Copy a workflow first (row context menu or editor toolbar)',
 
-  // Groups (create / rename / delete / assign)
+  // 分组（建 / 改名 / 删 / 归组）
   groupCreateTitle: 'New group',
   groupCreateDescription: 'Groups fold workflows together; rename or delete them any time.',
   groupRenameTitle: 'Rename group',
   groupDeleteTitle: 'Delete group',
   groupDeleteDescription:
-    'This deletes the group "{name}"; its workflows move to ungrouped and are not affected.',
+    'This deletes the group "{name}"; its workflows move to ungrouped and are not deleted.',
   groupConfirm: 'Create',
 
-  // Dialogs
+  // 对话框
   createTitle: 'New workflow',
   createDescription: 'Name it now; adjust any time in the editor.',
   nameLabel: 'Name',
@@ -54,7 +54,7 @@ export const workflows = {
   deleteDescription: 'This deletes the workflow "{name}". This cannot be undone.',
   deleteConfirm: 'Delete',
 
-  // Paste workflow (cross-workspace copy/paste)
+  // 粘贴工作流（跨空间复制粘贴）
   pasteDescription:
     'Paste "{name}" from the clipboard into this workspace; endpoint references resolve by stable key.',
   pasteNameSuffix: ' - Copy',
@@ -62,7 +62,7 @@ export const workflows = {
   pasteReportTitle: 'Pasted',
   pasteReportSummary: '{hits} endpoint references resolved · {misses} unresolved',
   pasteMissReasonNotFound: 'Endpoint not found in this workspace',
-  pasteMissReasonAmbiguous: 'Same key exists in multiple services',
+  pasteMissReasonAmbiguous: 'The same stable key exists in multiple services',
   pasteMissHint:
     'Unresolved nodes keep their stable keys and are marked invalid; open the editor to locate and rebind them.',
   pasteWritebackHint:
@@ -70,7 +70,7 @@ export const workflows = {
   pasteOpen: 'Open',
   pasteDone: 'Done',
 
-  // Export / import (file distribution; import shares the paste resolve chain)
+  // 导出 / 导入（文件分发面；导入与粘贴共用一条解析链）
   rowMenuExport: 'Export',
   importWorkflow: 'Import workflow',
   exportedToast: 'Exported to {path}',
@@ -78,7 +78,7 @@ export const workflows = {
   importMaskedHint:
     'Sensitive override values in the file were imported as masks and are unusable; open the editor to fill them in before running.',
 
-  // Canvas editor
+  // 画布编辑器
   canvasEmptyTitle: 'The canvas is empty',
   canvasEmptyHint: 'Right-click the canvas or use "Add node" below to start composing.',
   canvasEmptyDropHint: 'You can also drop an endpoint from the API tree to create a request node.',
@@ -103,13 +103,13 @@ export const workflows = {
   toolbarRedo: 'Redo',
   toolbarRedoHint: 'Redo the undone edit (Ctrl+Y / Ctrl+Shift+Z)',
 
-  // Node picker (right-click on blank canvas / floating toolbar "Add node")
-  pickerSearchPlaceholder: 'Search blocks or nodes…',
+  // 节点选择面板（右键空白画布 / 悬浮工具栏「添加节点」）
+  pickerSearchPlaceholder: 'Search nodes…',
   pickerEmpty: 'No matching nodes',
   tempNodeLabel: 'New node',
   nodeName: 'Name',
 
-  // Canvas context menu (node / edge)
+  // 画布右键菜单（节点 / 边）
   canvasMenuCopy: 'Copy',
   canvasMenuPaste: 'Paste',
   canvasMenuRename: 'Rename',
@@ -118,13 +118,13 @@ export const workflows = {
   canvasMenuAutoLayout: 'Auto layout',
   canvasMenuRebind: 'Rebind from API tree',
 
-  // Bottom console (validation / execution tab container)
+  // 底部控制台（校验 / 执行双页签容器）
   consoleTabValidation: 'Validation',
   consoleTabExecution: 'Execution',
   consoleCollapse: 'Collapse console',
   consoleExpand: 'Expand console',
 
-  // Execution panel and execution visuals
+  // 执行面板与执行态视觉
   executionDuration: '{ms} ms',
   executionStatusPassed: 'Passed',
   executionStatusRunning: 'Running',
@@ -136,7 +136,7 @@ export const workflows = {
   executionWritebackHint:
     'Writebacks do not activate categories; activate the target categories in the variables view for variable resolution to take effect immediately.',
 
-  // Pre-execution validation (error list and locating)
+  // 执行前校验（错误清单与定位）
   validationMissingStart: 'Start node is missing',
   validationOrphanNode: 'Node "{name}" is not connected to any edge',
   validationInvalidEdge: 'Invalid edge (source "{name}")',
@@ -152,14 +152,14 @@ export const workflows = {
   validationExtractRowInvalid: 'Extract node "{name}" lacks a product name',
   validationExtractWritebackIncomplete: 'Writeback branch of extract node "{name}" is incomplete',
   validationNodeReferenceAmbiguous:
-    'The reference is ambiguous when multiple upstream nodes produce an output with the same name',
+    'Multiple upstream nodes produce an output with the same name; the reference is ambiguous',
 
-  // Invalid reference and rebinding
+  // 引用失效与重接
   requestInvalidHint: 'The referenced endpoint no longer exists.',
   requestRebindHint: 'Drag an endpoint from the API tree onto this node to rebind.',
 
-  // Extract node (single source, multiple rules: source picked once per node,
-  // value path and product name per rule)
+  // 参数提取节点（单来源多规则：来源节点级选一次，
+  // 逐规则取值路径与产物名）
   extractSourceLabel: 'Source',
   extractSourceJsonPath: 'Body',
   extractSourceHeader: 'Response header',
@@ -173,13 +173,13 @@ export const workflows = {
   extractAddRule: 'Add rule',
   extractRemoveRule: 'Remove rule',
   extractBulkEdit: 'Bulk edit',
-  extractBulkHint: 'One "product: path" pair per line; same-name products update the path only',
+  extractBulkHint: 'One "product: path" pair per line; same-name products update the path only.',
   extractBulkApply: 'Apply',
   extractBulkCancel: 'Cancel',
   extractUpstreamHint:
     'The upstream must be a request node; the product is read from its response. Products are referenced downstream as {{product}} (resolved via the connection).',
 
-  // Extract node writeback branch (variable storage merged into extraction)
+  // 参数提取节点写回分支（开关在界面上的名字是「存变量」）
   writebackLabel: 'Store variables',
   writebackProductLabel: 'Writeback value',
   writebackProductPlaceholder: 'Choose a product',
@@ -188,7 +188,7 @@ export const workflows = {
   writebackCategoryPlaceholder: 'Choose a variable category',
   writebackSecretLabel: 'Sensitive value',
 
-  // Assert node (row-based rules with AND combination)
+  // 断言节点（行式规则 AND 组合）
   assertRulesLabel: 'Assert rules',
   assertAddRule: 'Add rule',
   assertRuleStatusCode: 'Status code equals',
@@ -200,38 +200,35 @@ export const workflows = {
   assertContainsValue: 'Contains text',
   assertPathPlaceholder: 'e.g. $.data.token',
   assertContainsPathPlaceholder: 'Value path (empty checks the response body)',
-  assertRuleCount: '{count} rules',
   assertHint: 'All rules must pass; assertions apply to the upstream request response.',
   assertExpectedActual: 'Expected {expected} · Actual {actual}',
   assertActualOnly: 'Actual {actual}',
 
-  // Condition node (branch expressions and Default fallback)
+  // 条件判断节点（分支表达式与 Default 兜底）
   conditionBranchesLabel: 'Condition branches (IF / ELSE IF)',
   conditionAddBranch: 'Add branch',
   conditionRemoveBranch: 'Remove branch',
   conditionBranchEmpty: 'No expression set',
   conditionExpressionPlaceholder: 'e.g. {{login.status}} == 200',
   conditionReferenceHint:
-    'Use {{node.status}} (status code) and {{node.body}} (raw response) to reference reachable upstream request nodes.',
+    'Use {{node.status}} (status code) and {{node.body}} (raw response) to reference direct upstream request nodes.',
   conditionHint: 'Evaluated in order; the first matching branch takes its exit.',
   conditionDefaultHint: 'If nothing matches, the Default exit is taken.',
   branchDefault: 'Default',
 
-  // Join / Parallel / Delay / Retry nodes
+  // Join / 并行 / 延时 / 重试节点
   joinModeLabel: 'Convergence mode',
   joinModeAll: 'Wait for all branches',
   joinModeAny: 'Any branch completes',
   joinHint: 'Converges parallel branches before continuing downstream.',
   delayDurationLabel: 'Wait duration (ms)',
-  delayDurationShort: '{ms} ms',
   delayHint: 'Waits for a fixed duration, then continues downstream.',
   retryAttemptsLabel: 'Max retry attempts',
   retryIntervalLabel: 'Retry interval (ms)',
-  retrySummary: '{attempts} × {interval} ms',
   retryHint:
     'Does not run on its own; it applies to the directly connected downstream node and retries it on failure with the configured attempts and interval.',
 
-  // 请求节点：引用态与参数覆写（与 zh-CN 词条同批维护）
+  // 请求节点（引用态与参数覆写）
   requestUnbound: 'Unbound',
   requestBindHint: 'Drag an endpoint from the API tree onto this node to bind it.',
   requestEndpoint: 'Endpoint',
@@ -245,7 +242,6 @@ export const workflows = {
   valueCandidatesLabel: 'Insert extract reference',
   overrideTimeoutLabel: 'Timeout (ms)',
   overrideTimeoutPlaceholder: 'Empty follows endpoint and global',
-  requestTimeoutSummary: 'Timeout {ms} ms',
   addRow: 'Add row',
   removeRow: 'Remove row',
 
@@ -254,7 +250,7 @@ export const workflows = {
   closeConfirmSave: 'Save and close',
   closeConfirmDiscard: 'Close without saving',
 
-  // Node kinds (name / group / picker descriptions)
+  // 节点类型（名称 / 分组 / 选择面板说明）
   groupFlow: 'Flow',
   groupRequest: 'Request',
   groupData: 'Data',
@@ -271,15 +267,15 @@ export const workflows = {
   nodeRetry: 'Retry',
   nodeAssert: 'Assert',
 
-  // One-line descriptions shown in the node picker
+  // 节点选择面板的一句话说明
   nodeDescStart: 'Where the flow begins',
   nodeDescEnd: 'Where the flow ends',
-  nodeDescRequest: 'Send an HTTP request and read the response',
-  nodeDescExtract: 'Extract data from the upstream response, optionally stored as variables',
+  nodeDescRequest: 'Send an HTTP request',
+  nodeDescExtract: 'Extract upstream response data',
   nodeDescCondition: 'Route the flow by an expression',
   nodeDescParallel: 'Run multiple branches in parallel',
-  nodeDescJoin: 'Wait for parallel branches to converge',
+  nodeDescJoin: 'Wait for all parallel branches',
   nodeDescDelay: 'Wait for a fixed duration',
   nodeDescRetry: 'Retry the downstream node on failure',
-  nodeDescAssert: 'Check the upstream response against expectations',
+  nodeDescAssert: 'Assert on the upstream response',
 } as const

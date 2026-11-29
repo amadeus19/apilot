@@ -2,7 +2,7 @@
  * 错误呈现中心。
  *
  * 统一入口 `reportError`：任何 IPC 异常经此路由——
- * - 阻断性错误（isBlockingCode）→ 对话框宿主 ErrorDialogHost（F8）；
+ * - 阻断性错误（isBlockingCode）→ 对话框宿主 ErrorDialogHost；
  * - 瞬态错误 → Toast（F7）。
  * AppError 按稳定 code 映射 `errors.<code>` 字典键显示本地化文案（details 作插值参数），
  * 无映射兜底显示原英文 message；devMode 开启时在呈现中附带稳定 code。

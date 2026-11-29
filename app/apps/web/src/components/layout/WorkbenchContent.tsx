@@ -8,7 +8,7 @@ import { WorkspaceSettingsPane } from '@/features/workbench/workspace-settings-p
 import { selectActiveTab, useTabsStore, type TabMeta } from '@/stores/tabs.store'
 
 /**
- * 主区内容宿主：无激活 Tab＝欢迎空态（形态沿用，出现与否由 tabs store 驱动）；
+ * 主区内容宿主：无激活 Tab＝欢迎空态（出现与否由 tabs store 驱动）；
  * 有激活 Tab＝仅挂载激活 Tab 的内容组件（非激活只留元数据 + 恢复指针，
  * 卸载即组件树销毁——关/切 Tab 清理五项的「组件卸载」由 React 语义保证）。
  * 切换过渡＝新内容淡入（150ms，无位移分量）：key 随激活 Tab 变化重挂载

@@ -8,22 +8,22 @@ export const settings = {
 
   // 6 组导航（组名 + 描述）
   navGeneral: '通用',
-  navGeneralDesc: '主题、语言、关闭行为与同步拉取',
+  navGeneralDesc: '主题、语言与关闭行为',
   navKeybindings: '快捷键',
   navKeybindingsDesc: '命令键位自定义',
   navHttp: 'HTTP',
   navHttpDesc: '超时、重定向、TLS 与代理',
   navBackup: '备份',
-  navBackupDesc: '手动导出与恢复全部数据；备份包含明文凭据',
+  navBackupDesc: '导出与恢复全部数据',
   navDeveloper: '开发者',
   navDeveloperDesc: '诊断与调试工具',
   advancedTitle: '高级',
   /** 通用组「同步」小节标题（同步向导并行拉取偏好的独立视觉块） */
   syncSectionTitle: '同步',
   cliLabel: '命令行界面',
-  cliDescription: '允许从命令行与Apilot交互',
+  cliDescription: '允许从命令行与 Apilot 交互',
   cliDialogTitle: '设置CLI以在终端中使用',
-  cliDialogDescription: '将“apilot”注册到PATH中，以便在终端的任意位置都能访问“apilot”命令',
+  cliDialogDescription: '将 apilot 注册到 PATH，在终端任意位置都能直接使用',
   cliSkip: '跳过',
   cliRegister: '注册',
   cliRegistering: '注册中…',
@@ -43,7 +43,7 @@ export const settings = {
   cliPathRegistered: '已注册',
   cliPathUnregistered: '未注册',
   cliShadowedUnregistered: '终端的 apilot 来自 {dir}',
-  cliShadowedRegistered: '终端优先解析到 {dir}，如需立即使用可复制 CLI 路径全路径执行',
+  cliShadowedRegistered: '终端优先解析到 {dir}，如需立即使用可复制 CLI 路径执行',
   cliStaleHint: '注册表另有含 apilot.exe 的失效条目（旧安装遗留，无害）',
   navAbout: '关于',
   navAboutDesc: '版本与许可信息',
@@ -103,7 +103,7 @@ export const settings = {
 
   // 备份组（手动导出 / 恢复）
   backupExport: '导出备份',
-  backupExportDesc: '把全部数据导出为单个备份包',
+  backupExportDesc: '把全部数据导出为单个备份包，内含明文凭据',
   backupExportDone: '备份已导出（{size}）：{path}',
   backupRestore: '恢复备份',
   backupRestoreDesc: '从备份包恢复数据，重启应用后生效',
@@ -113,20 +113,20 @@ export const settings = {
   backupRestoreConfirmAction: '确认恢复',
   backupCancel: '取消',
   // 暂存成功后的重启确认模态：显式化「必须重启才继续」与窗口期写入丢失风险
-  backupRestartTitle: '恢复已受理',
-  backupRestartDesc: '重启应用后生效；受理后到重启前的数据写入将被备份内容替换，请尽快重启。',
+  backupRestartTitle: '恢复已暂存',
+  backupRestartDesc: '重启应用后生效；暂存后到重启前的数据写入将被备份内容替换，请尽快重启。',
   backupRestartAcknowledge: '知道了',
   backupRestartNow: '立即重启',
 
-  // 开发者组
+  // 开发者组（开发者模式）
   devModeLabel: '开发者模式',
   devModeDesc: '开启后按 F12 打开 DevTools',
   // 通用组「同步」小节：同步向导并行拉取偏好（全局记忆；调度在开始同步时读取）
   parallelFetchLabel: '并行拉取',
-  parallelFetchDesc: '开启后同步向导并行拉取多个服务文档，其余排队；关闭＝逐个串行',
+  parallelFetchDesc: '开启后同时拉取多个服务，其余排队；关闭则逐个拉取',
   parallelFetchConcurrencyLabel: '并行拉取数',
   parallelFetchConcurrencyDesc: '同一时刻拉取的服务数上限',
-  // 开发者组
+  // 开发者组（日志、诊断与更新源）
   logLevelLabel: '日志级别',
   logLevelDesc: '写入日志文件与诊断缓冲的最低级别',
   copyDiagnostics: '复制诊断信息',
@@ -183,8 +183,8 @@ export const settings = {
   updateEtaMinutes: '剩余约 {minutes} 分钟',
   updateCancelDownload: '取消',
   updateCancelled: '已取消下载 v{version}',
-  updateDownloadFailed: '下载 v{version} 失败：网络中断或更新源不可达。',
-  updateVerifyFailed: '安装包校验未通过，已丢弃本次下载。',
+  updateDownloadFailed: '下载 v{version} 失败：网络中断或更新源不可达',
+  updateVerifyFailed: '安装包校验未通过，已丢弃本次下载',
   updateRetry: '重试',
   updateRetryDownload: '重新下载',
   updateRollbackToVersion: '回滚到此版本',
@@ -236,8 +236,7 @@ export const settings = {
     '关闭按钮行为：关闭窗口时可选「最小化到托盘」或「退出应用」，可记住选择；可在 设置 › 通用 › 关闭按钮行为 中修改。',
   changelogV091Item8: '系统托盘：常驻托盘图标，单击唤起主窗口，菜单可显示或退出应用。',
   changelogV091Item9: '防双开：重复启动不再开启第二个实例，自动唤起已有窗口。',
-  // v0.9.2 条目与本版 release 说明同源（新增 3：CLI 旗标 / skill 指引 / 响应快照窗，
-  // 修复 2：工作空间贯通 / content-type 继承），键序＝徽章分组排列
+  // v0.9.2 条目与本版 release 说明同源；键序＝徽章分组排列
   changelogV092Date: '2026-11',
   changelogV092Intro: '0.9.1 发布后聚焦 CLI 集成与响应快照窗的功能批次。',
   changelogV092Item1:
@@ -250,9 +249,7 @@ export const settings = {
     'CLI 工作空间指定：--workspace 指定空间时，接口定位、base_url、变量与认证全链改从指定空间取数，不再出现请求发错目标。',
   changelogV092Item5:
     'CLI 请求体类型：--body / --body-file 覆写请求体时，Content-Type 自动沿用接口保存的请求体类型（如 XML 接口不再被当作纯文本发送）。',
-  // v0.9.3 条目与本版 release 说明同源（新增 4：标签页拖拽 / 入口页候选 /
-  // 并行拉取 / 更新进度，改进 3：更新源默认云服务 / 设置分组 / 移除接口联动，
-  // 修复 3：文件上传接口 / 批量导入识别 / 变量弹窗宽度），键序＝徽章分组排列
+  // v0.9.3 条目与本版 release 说明同源；键序＝徽章分组排列
   changelogV093Date: '2026-11',
   changelogV093Intro: '0.9.2 发布后聚焦工作台交互、接口同步与更新体验的功能批次。',
   changelogV093Item1: '标签页拖拽排序：拖动标签页即可调整顺序；顺序随会话恢复。',

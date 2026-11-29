@@ -97,7 +97,7 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
   }
 }
 
-// —— Phase 1 命令的薄类型封装 ——
+// —— 启动与设置命令的薄类型封装 ——
 
 /** get_boot_settings 启动载荷（Rust BootSettings 的镜像） */
 export interface BootSettings {
@@ -130,17 +130,17 @@ export interface CliStatus {
   exePath: string
   /** 探测到的 CLI 版本（拉起失败 / 超时时为 null） */
   version: string | null
-  /** 二进制可执行且版本与 GUI 同源；false＝S6「CLI 二进制不可用」 */
+  /** 二进制可执行且版本与 GUI 同源；false＝设置页提示「CLI 二进制不可用」 */
   binaryAvailable: boolean
-  /** 安装目录为开发构建目录（cargo target 下）；true＝S7 警示 */
+  /** 安装目录为开发构建目录（cargo target 下）；true＝设置页 CLI 路径行警示 */
   isDevBuild: boolean
   /** 本安装目录是否在用户 PATH（开关显示态） */
   registered: boolean
   /** 终端解析到的 apilot.exe 所在目录；null＝未命中 */
   resolvedDir: string | null
-  /** 解析命中的不是本目录时为该目录（S3 / S4 遮蔽），否则 null */
+  /** 解析命中的不是本目录时为该目录（终端将解析到别的 apilot.exe），否则 null */
   shadowedBy: string | null
-  /** 用户 PATH 中本目录之外、解析顺序在后的含 apilot.exe 条目（S5 残留） */
+  /** 用户 PATH 中本目录之外、解析顺序在后的含 apilot.exe 条目（陈旧残留目录） */
   staleDirs: string[]
 }
 

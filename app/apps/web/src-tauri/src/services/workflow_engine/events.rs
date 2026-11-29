@@ -32,7 +32,7 @@ pub enum WorkflowEvent {
         execution_id: String,
         node_id: String,
         duration_ms: u64,
-        /// 节点产物摘要（提取 / 存变量 / 条件命中分支），已按敏感口径掩码；无产物＝None
+        /// 节点产物摘要（提取 / 断言通过计数 / 条件命中分支），已按敏感口径掩码；无产物＝None
         #[serde(skip_serializing_if = "Option::is_none")]
         output: Option<String>,
         /// 断言逐规则结果（断言节点专用；实时呈现面——执行结束后面板数据

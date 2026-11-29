@@ -1,5 +1,5 @@
 /**
- * Settings panel: group names, setting rows and action copy for the 6-group information architecture.
+ * 设置面板：6 组信息架构的组名、设置行与动作文案。
  */
 export const settings = {
   title: 'Settings',
@@ -7,23 +7,22 @@ export const settings = {
   searchPlaceholder: 'Search settings…',
 
   navGeneral: 'General',
-  navGeneralDesc: 'Theme, language, close behavior and sync fetch',
+  navGeneralDesc: 'Theme, language, close',
   navKeybindings: 'Keybindings',
   navKeybindingsDesc: 'Customize command shortcuts',
   navHttp: 'HTTP',
   navHttpDesc: 'Timeout, redirects, TLS and proxy',
   navBackup: 'Backup',
-  navBackupDesc: 'Export and restore all data manually; backups contain plaintext credentials',
+  navBackupDesc: 'Backup and restore',
   navDeveloper: 'Developer',
   navDeveloperDesc: 'Diagnostics and debugging tools',
   advancedTitle: 'Advanced',
-  /** Section heading of the "Sync" block in General (parallel-fetch preference) */
+  /** 通用组「同步」小节标题（并行拉取偏好的独立视觉块） */
   syncSectionTitle: 'Sync',
   cliLabel: 'Command line interface',
   cliDescription: 'Interact with Apilot from the command line',
   cliDialogTitle: 'Set up the CLI for your terminal',
-  cliDialogDescription:
-    'Register "apilot" in your PATH so that the "apilot" command is available anywhere in your terminal',
+  cliDialogDescription: 'Register apilot in PATH so the command works from any terminal location',
   cliSkip: 'Skip',
   cliRegister: 'Register',
   cliRegistering: 'Registering…',
@@ -52,7 +51,7 @@ export const settings = {
 
   searchNoResults: 'No matching settings',
 
-  // General group (theme / accent / UI language / close button behavior, in section order)
+  // 通用组（主题 / 强调色 / 界面语言 / 关闭按钮行为，按小节顺序）
   themeLabel: 'Theme',
   themeDesc: 'Choose light, dark, or follow the system',
   themeLight: 'Light',
@@ -79,8 +78,8 @@ export const settings = {
   closeBehaviorTray: 'Minimize to tray',
   closeBehaviorExit: 'Exit the app',
 
-  // Close confirmation dialog (shown for close requests in ask mode;
-  // Esc / clicking outside cancels — no action bound)
+  // 关闭确认弹窗（ask 态关闭请求时呈现；
+  // Esc / 点击外部＝取消，不绑定动作）
   closeConfirmTitle: 'Close APilot?',
   closeConfirmDesc:
     'Choose what the close button does; you can change it later under Settings → General → Close button behavior.',
@@ -103,9 +102,9 @@ export const settings = {
   httpProxyUrlLabel: 'Proxy address',
   httpProxyUrlPlaceholder: 'socks5://127.0.0.1:1080',
 
-  // Backup group (manual export / restore)
+  // 备份组（手动导出 / 恢复）
   backupExport: 'Export backup',
-  backupExportDesc: 'Export all data into a single backup archive',
+  backupExportDesc: 'Export all data into a single backup archive containing plaintext credentials',
   backupExportDone: 'Backup exported ({size}): {path}',
   backupRestore: 'Restore backup',
   backupRestoreDesc: 'Restore data from a backup archive; takes effect after restart',
@@ -114,9 +113,9 @@ export const settings = {
     'Restoring rolls workspaces, endpoints, variables and the rest of your data back to the backup point; settings and request history are kept. This cannot be undone — consider exporting the current data first. A restart is required afterwards.',
   backupRestoreConfirmAction: 'Restore',
   backupCancel: 'Cancel',
-  // Restart confirmation modal after the restore is staged: makes "a restart is
-  // required to continue" and the write-loss window explicit
-  backupRestartTitle: 'Restore accepted',
+  // 恢复暂存后的重启确认模态：显式化「必须重启才继续」
+  // 与暂存窗口期的写入丢失风险
+  backupRestartTitle: 'Restore staged',
   backupRestartDesc:
     'It takes effect after the app restarts. Data written between now and the restart will be replaced by the backup contents — restart soon.',
   backupRestartAcknowledge: 'Got it',
@@ -124,14 +123,13 @@ export const settings = {
 
   devModeLabel: 'Developer mode',
   devModeDesc: 'F12 opens DevTools when enabled',
-  // General group "Sync" section: parallel-fetch preference for the sync
-  // wizard (remembered globally; the schedule reads it when a sync starts)
+  // 通用组「同步」小节：同步向导的并行拉取偏好
+  // （全局记忆；调度在开始同步时读取）
   parallelFetchLabel: 'Fetch in parallel',
-  parallelFetchDesc:
-    'Fetch multiple service documents concurrently, the rest queued; off = one at a time',
+  parallelFetchDesc: 'Fetch several services at once, the rest queued; off fetches them one by one',
   parallelFetchConcurrencyLabel: 'Parallel fetch count',
   parallelFetchConcurrencyDesc: 'Max services fetched at the same time',
-  // Developer group
+  // 开发者组（日志、诊断与更新源）
   logLevelLabel: 'Log level',
   logLevelDesc: 'Minimum level written to log files and the diagnostic buffer',
   copyDiagnostics: 'Copy diagnostics',
@@ -179,7 +177,7 @@ export const settings = {
     'Update source manifest is invalid or lacks the current platform entry',
   autoCheckUpdates: 'Check for updates automatically',
   autoCheckUpdatesDesc: 'Check the update source for new versions after startup',
-  // Update download flow (auto-download on new version; progress area and status banners)
+  // 更新下载流程（发现新版自动下载；进度区与状态横幅呈现）
   updateDownloadAction: 'Download',
   updateConnecting: 'Connecting to the download source…',
   updateWaitingData: 'Waiting for data…',
@@ -192,8 +190,8 @@ export const settings = {
   updateCancelDownload: 'Cancel',
   updateCancelled: 'Download of v{version} cancelled',
   updateDownloadFailed:
-    'Download of v{version} failed: the network dropped or the update source is unreachable.',
-  updateVerifyFailed: 'The installer failed verification and this download was discarded.',
+    'Download of v{version} failed: the network dropped or the update source is unreachable',
+  updateVerifyFailed: 'The installer failed verification and this download was discarded',
   updateRetry: 'Retry',
   updateRetryDownload: 'Download again',
   updateRollbackToVersion: 'Roll back to this version',
@@ -231,7 +229,7 @@ export const settings = {
     "CLI and Agent skill: the CLI reads and runs the current workspace's endpoints and workflows from any terminal; an Agent skill for coding agents is included.",
   changelogV090Item6:
     'In-app updates: check via Settings › About › Check for updates; update packages are signature-verified, and a mirror prefix can speed up downloads.',
-  // v0.9.1 entries adapted from that release's notes (one intro line per language)
+  // v0.9.1 条目摘编自该版 release 说明（导语按语言各留一句）
   changelogV091Date: '2026-11',
   changelogV091Intro: 'Experience fixes from real-world feedback after v0.9.0.',
   changelogV091Item1:
@@ -252,9 +250,8 @@ export const settings = {
     'System tray: a resident tray icon; a single click brings up the main window, and the menu can show or quit the app.',
   changelogV091Item9:
     'Single instance: launching again no longer opens a second instance; the existing window is brought up instead.',
-  // v0.9.2 entries share the release notes of this version (3 new: CLI flags /
-  // skill guide / response snapshot window, 2 fixed: workspace resolution /
-  // content-type inheritance); key order groups entries by badge type
+  // v0.9.2 条目与本版 release 说明同源；
+  // 键序按徽章类型分组排列
   changelogV092Date: '2026-11',
   changelogV092Intro:
     'Feature batch focused on CLI integration and the response snapshot window after v0.9.1.',
@@ -268,10 +265,8 @@ export const settings = {
     'CLI workspace selection: with --workspace set, endpoint lookup, base_url, variables and auth all resolve from the selected workspace, so requests no longer hit the wrong target.',
   changelogV092Item5:
     "CLI body content type: when --body / --body-file overrides the request body, Content-Type automatically follows the endpoint's saved body type (an XML endpoint is no longer sent as plain text).",
-  // v0.9.3 entries share the release notes of this version (4 new: tab drag /
-  // entry URL candidates / parallel fetch / update progress, 3 improved: cloud
-  // update source / settings groups / removed endpoints, 3 fixed: file upload /
-  // bulk import / variables dialog); key order groups entries by badge type
+  // v0.9.3 条目与本版 release 说明同源；
+  // 键序按徽章类型分组排列
   changelogV093Date: '2026-11',
   changelogV093Intro:
     'Feature batch focused on workbench interaction, API sync and the update experience after v0.9.2.',

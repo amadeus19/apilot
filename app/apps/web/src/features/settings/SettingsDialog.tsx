@@ -129,7 +129,7 @@ export function SettingsDialog() {
           maxHeight: 'calc(100vh - 2rem)',
         }}
       >
-        {/* 标题与搜索同一行（底座调整定案）：搜索框定宽右置，头部只占一行 */}
+        {/* 标题与搜索同一行：搜索框定宽右置，头部只占一行 */}
         <DialogHeader className="border-b px-5 py-3">
           <div className="flex items-center gap-4">
             <DialogTitle className="shrink-0 text-base">{t('settings.title')}</DialogTitle>

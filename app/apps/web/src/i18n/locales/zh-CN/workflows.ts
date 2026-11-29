@@ -1,9 +1,9 @@
 /**
- * 工作流域文案（第五视图 / 画布编辑器 / 对话框）。
+ * 工作流域文案（工作流视图 / 画布编辑器 / 对话框）。
  * 「Workflow」「Join」为领域名，恒不翻译。
  */
 export const workflows = {
-  // 第五视图
+  // 工作流视图
   emptyTitle: '尚无工作流',
   emptyDescription: '新建一条工作流，把重复调用的接口序列封装成一键执行。',
   newWorkflow: '新建工作流',
@@ -36,7 +36,7 @@ export const workflows = {
   groupCreateDescription: '分组用于折叠组织工作流，随时可改名或删除。',
   groupRenameTitle: '重命名分组',
   groupDeleteTitle: '删除分组',
-  groupDeleteDescription: '将删除分组「{name}」，组内工作流将移至未分组，不受影响。',
+  groupDeleteDescription: '删除分组「{name}」后，组内工作流移至未分组，不会被删除。',
   groupConfirm: '创建',
 
   // 对话框
@@ -46,7 +46,7 @@ export const workflows = {
   namePlaceholder: '输入工作流名称',
   renameTitle: '重命名工作流',
   createConfirm: '创建',
-  renameConfirm: '确定',
+  renameConfirm: '保存',
   cancel: '取消',
   deleteTitle: '删除工作流',
   deleteDescription: '将删除工作流「{name}」，此操作不可撤销。',
@@ -59,7 +59,7 @@ export const workflows = {
   pasteReportTitle: '粘贴完成',
   pasteReportSummary: '命中 {hits} 个接口引用 · 未命中 {misses} 个',
   pasteMissReasonNotFound: '目标工作空间无此接口',
-  pasteMissReasonAmbiguous: '多个服务存在同键接口',
+  pasteMissReasonAmbiguous: '多个服务存在相同稳定键的接口',
   pasteMissHint: '未命中节点已保留稳定键并标记失效，打开编辑器可在校验面板定位与重接。',
   pasteWritebackHint: '写回的目标分类不会被自动激活；如需写回值立即生效，请运行后到变量视图激活。',
   pasteOpen: '打开',
@@ -70,7 +70,7 @@ export const workflows = {
   importWorkflow: '导入工作流',
   exportedToast: '已导出到 {path}',
   importReportTitle: '导入完成',
-  importMaskedHint: '文件中的敏感覆写值已按掩码导入、不可直接使用；打开编辑器补全后再运行。',
+  importMaskedHint: '文件中的敏感覆写值已按掩码导入，不可直接使用；打开编辑器补全后再运行。',
 
   // 画布编辑器
   canvasEmptyTitle: '画布是空的',
@@ -144,7 +144,7 @@ export const workflows = {
   validationUpstreamNotRequest: '节点「{name}」的上游必须是请求节点',
   validationExtractRowInvalid: '参数提取节点「{name}」缺少产物名',
   validationExtractWritebackIncomplete: '参数提取节点「{name}」的存变量分支配置不完整',
-  validationNodeReferenceAmbiguous: '引用在有多个上游节点产出同名输出时有歧义',
+  validationNodeReferenceAmbiguous: '多个上游节点产出同名输出，引用存在歧义',
 
   // 引用失效与重接
   requestInvalidHint: '引用的接口已不存在。',
@@ -164,13 +164,13 @@ export const workflows = {
   extractAddRule: '添加规则',
   extractRemoveRule: '移除规则',
   extractBulkEdit: '批量编辑',
-  extractBulkHint: '每行一对「产物名: 取值路径」，同名产物仅更新路径',
+  extractBulkHint: '每行一对「产物名: 取值路径」，同名产物仅更新路径。',
   extractBulkApply: '应用',
   extractBulkCancel: '取消',
   extractUpstreamHint:
     '上游必须是请求节点，从其响应取值；产物以 {{产物名}} 供下游引用（按连线识别上游）。',
 
-  // 参数提取节点写回分支（存变量并入提取节点）
+  // 参数提取节点写回分支（开关在界面上的名字是「存变量」）
   writebackLabel: '存变量',
   writebackProductLabel: '写回值',
   writebackProductPlaceholder: '选择产物',
@@ -191,7 +191,6 @@ export const workflows = {
   assertContainsValue: '包含文本',
   assertPathPlaceholder: '如 $.data.token',
   assertContainsPathPlaceholder: '取值路径（留空查响应体）',
-  assertRuleCount: '{count} 条规则',
   assertHint: '全部规则满足才通过；断言对象＝上游请求的响应。',
   assertExpectedActual: '期望 {expected} · 实际 {actual}',
   assertActualOnly: '实际 {actual}',
@@ -203,7 +202,7 @@ export const workflows = {
   conditionBranchEmpty: '未设置表达式',
   conditionExpressionPlaceholder: '如 {{登录.status}} == 200',
   conditionReferenceHint:
-    '可用 {{节点名.status}}（状态码）与 {{节点名.body}}（响应原文）引用可达上游的请求节点。',
+    '可用 {{节点名.status}}（状态码）与 {{节点名.body}}（响应原文）引用直接上游的请求节点。',
   conditionHint: '按序求值，首个满足的分支走对应出口。',
   conditionDefaultHint: '全不满足走默认出口（Default）。',
   branchDefault: '默认',
@@ -214,11 +213,9 @@ export const workflows = {
   joinModeAny: '任一分支完成',
   joinHint: '汇聚并行分支的执行结果后继续下游。',
   delayDurationLabel: '等待时长（毫秒）',
-  delayDurationShort: '{ms} ms',
   delayHint: '固定等待后继续下游。',
   retryAttemptsLabel: '最大重试次数',
   retryIntervalLabel: '重试间隔（毫秒）',
-  retrySummary: '{attempts} 次 · 间隔 {interval} ms',
   retryHint: '本节点不单独执行，作用于紧接的下游节点：该节点失败时按次数与间隔重试。',
 
   // 请求节点（引用态与参数覆写）
@@ -235,7 +232,6 @@ export const workflows = {
   valueCandidatesLabel: '插入提取引用',
   overrideTimeoutLabel: '超时（毫秒）',
   overrideTimeoutPlaceholder: '留空跟随接口与全局',
-  requestTimeoutSummary: '超时 {ms} ms',
   addRow: '添加行',
   removeRow: '移除行',
 

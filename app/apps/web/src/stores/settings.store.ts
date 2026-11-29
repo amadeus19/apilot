@@ -63,7 +63,7 @@ interface SettingsState extends ParsedSettings, SystemTruth {
   setLocalePreference: (preference: LocalePreference) => void
   setDevMode: (enabled: boolean) => void
   setLogLevel: (level: LogLevel) => void
-  /** path 传 null = 恢复默认目录（重启生效语义，落库即 UI 态更新） */
+  /** path 传 null = 恢复默认目录（重启后才切换实际目录；落库后界面态立即更新） */
   setLogDir: (path: string | null) => void
   /** 更新源整键落库（类型 + 路径原子保存，保存前可达性校验在组件侧） */
   setUpdateSource: (setting: UpdateSourceSetting) => void

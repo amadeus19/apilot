@@ -7,7 +7,7 @@ export const historyDetail = {
   // 恢复动作（快照缺失时禁用）
   restoreAsDraft: '恢复为草稿',
   // state 徽标
-  statePassed: '成功',
+  statePassed: '已通过',
   stateFailed: '失败',
   stateCancelled: '已取消',
   // runId 旁的复制按钮无障碍标签（区分页面内多个复制目标）

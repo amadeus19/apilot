@@ -3,12 +3,12 @@
 //! 分层：Command（commands/）→ Service（services/）→ Infrastructure（db/）。
 
 mod commands;
-// 登记处语义：常量注册即交付（部分在后续阶段才被引用），故 pub 避免误报死代码
+// 登记处语义：常量注册即交付，pub 避免误报死代码
 pub mod app_context;
 pub mod cli;
 pub mod constants;
 mod db;
-// 领域实体与不变量纯函数按登记处语义公开（部分在同步域接入时才被消费）
+// 领域实体与不变量纯函数按登记处语义公开（pub 避免误报死代码）
 pub mod domain;
 pub mod error;
 mod infrastructure;

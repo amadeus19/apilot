@@ -110,7 +110,7 @@ vi.mock('../http-api', async (importOriginal) => {
   return { ...actual, httpReadRange: readRangeMock }
 })
 
-// —— IPC invoke 替换：悬浮快照（open_response_snapshot）走桩，记录触发载荷 ——
+// —— IPC invoke 替换：快照窗（open_response_snapshot）走桩，记录触发载荷 ——
 const invokeMock = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }))
 
@@ -836,12 +836,12 @@ describe('编码选择器（按原始字节重解码）', () => {
   })
 })
 
-describe('悬浮快照（Body 工具栏触发）', () => {
+describe('快照窗（Body 工具栏触发）', () => {
   it('有响应体：点击定格当前 Pretty 口径文本（json 档、title＝Tab 名）', async () => {
     const user = userEvent.setup()
     renderPane('{"ok":true,"n":1}')
     await screen.findByTestId('response-body-monaco')
-    await user.click(screen.getByRole('button', { name: '悬浮' }))
+    await user.click(screen.getByRole('button', { name: '快照窗' }))
     expect(invokeMock).toHaveBeenCalledWith('open_response_snapshot', {
       payload: {
         title: '接口',
@@ -854,7 +854,7 @@ describe('悬浮快照（Body 工具栏触发）', () => {
   it('纯文本响应：contentType 随格式化成败判 text，内容为原文', async () => {
     const user = userEvent.setup()
     renderPane('plain text body')
-    await user.click(screen.getByRole('button', { name: '悬浮' }))
+    await user.click(screen.getByRole('button', { name: '快照窗' }))
     expect(invokeMock).toHaveBeenCalledWith('open_response_snapshot', {
       payload: {
         title: '接口',
@@ -866,7 +866,7 @@ describe('悬浮快照（Body 工具栏触发）', () => {
 
   it('空响应体：按钮禁用不发起', async () => {
     renderPane('')
-    expect(screen.getByRole('button', { name: '悬浮' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '快照窗' })).toBeDisabled()
   })
 
   it('建窗在途：按钮切 loading 图标且禁用，落定恢复原图标', async () => {
@@ -881,7 +881,7 @@ describe('悬浮快照（Body 工具栏触发）', () => {
     })
     renderPane('{"ok":true}')
     await screen.findByTestId('response-body-monaco')
-    const button = screen.getByRole('button', { name: '悬浮' })
+    const button = screen.getByRole('button', { name: '快照窗' })
 
     await user.click(button)
     // 在途：loading 旋转图标＋禁用（防重复触发）

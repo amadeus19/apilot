@@ -55,8 +55,8 @@ export const errors = {
   VARIABLE_NOT_FOUND: '变量不存在，可能已被删除',
   VARIABLE_KEY_DUPLICATE: '同分类下已存在同名变量',
   VARIABLE_CATEGORY_NOT_ACTIVATABLE: '全局分类不可激活',
-  BASE_URL_CANDIDATE_DUPLICATE: '该地址已在候选列表中',
-  BASE_URL_CANDIDATE_NOT_FOUND: '地址候选不存在，可能已被删除',
+  BASE_URL_CANDIDATE_DUPLICATE: '该地址已在 BaseUrl 候选中',
+  BASE_URL_CANDIDATE_NOT_FOUND: 'BaseUrl 候选不存在，可能已被删除',
   IMPORT_FETCH_FAILED: '入口页拉取失败，请检查地址与网络连通性',
   IMPORT_PAGE_UNRECOGNIZED:
     '未识别的入口页：未发现 swagger 文档引用；请改为手动新建服务，再通过同步拉取导入',

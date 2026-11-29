@@ -36,6 +36,6 @@ describe('SyncBadgeChip', () => {
     fireEvent.pointerEnter(chip.parentElement!, { pointerType: 'mouse' })
     fireEvent.mouseEnter(chip.parentElement!)
     fireEvent.mouseMove(chip.parentElement!, { movementX: 0, movementY: 0 })
-    expect(await screen.findByText('上次同步更新的接口，下次同步后清除标识')).toBeInTheDocument()
+    expect(await screen.findByText('上次同步变更的接口，下次同步后清除标识')).toBeInTheDocument()
   })
 })

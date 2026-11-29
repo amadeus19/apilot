@@ -80,7 +80,7 @@ import {
  * 挂载——表单草稿与防抖 writer 实例随查看对象隔离，切换时旧实例 dispose
  * 把剩余编辑落回原空间，写目标不串）。
  *
- * 视觉版式（16 号拍板原型变体 D）：身份横幅＋居中限宽三卡——横幅＝图标块
+ * 视觉版式：身份横幅＋居中限宽三卡——横幅＝图标块
  * ＋名称＋当前徽章/「设为当前」＋meta 摘要行（BaseUrl 等宽 · 认证方式 ·
  * 服务数）＋右侧整页保存态聚合回显（两条写通道合一处，不在字段旁重复）；
  * 身体＝居中单列三张分节卡：基本信息（名称 / BaseUrl 两列）、认证（类型
@@ -521,7 +521,7 @@ export function WorkspaceSettingsPane({ workspaceId }: { workspaceId: string }) 
         actions={<SaveState status={pageSaveStatus} onRetry={retryPageSave} />}
       />
 
-      {/* 身体：居中限宽单列三张分节卡（拍板变体 D）——配置与服务逐块纵向
+      {/* 身体：居中限宽单列三张分节卡——配置与服务逐块纵向
           阅读，任意窗宽不失衡（窄窗两列字段回落单列，无独立分栏退化态） */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <DetailContentColumn>

@@ -1,5 +1,5 @@
 /**
- * Common domain dictionary (en): cross-view generic copy (dialogs, copy feedback, accessibility labels).
+ * 公共域字典（en）：跨视图复用的通用文案（对话框、复制反馈、无障碍标签）。
  */
 export const common = {
   nSelected: { one: '{count} item selected', other: '{count} items selected' },
@@ -7,7 +7,7 @@ export const common = {
   errorDialogAcknowledge: 'Got it',
   close: 'Close',
   commandPaletteTitle: 'Command Palette',
-  commandPaletteDescription: 'Search for a command to run...',
+  commandPaletteDescription: 'Search for a command to run…',
   copyDone: 'Copied',
   copyFailed: 'Copy failed, please copy manually',
   editorLoading: 'Loading editor',

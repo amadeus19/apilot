@@ -1,7 +1,6 @@
 /**
- * Workspace detail page (workspace detail tab content): banner + centered
- * three cards (final layout); field labels are the semantic anchors, no
- * explanatory filler copy.
+ * 工作空间详情页（工作空间详情 Tab 内容）：身份横幅＋居中三卡分节；
+ * 字段标签即语义锚点，无说明性赘述文案。
  */
 export const workspaceSettings = {
   sectionBasic: 'General',
@@ -10,16 +9,16 @@ export const workspaceSettings = {
   baseUrlLabel: 'BaseUrl',
   baseUrlPlaceholder: 'https://api.example.com',
   authTypeLabel: 'Auth type',
-  /** Empty state when the tab content pointer refers to a deleted/unreachable workspace */
+  /** Tab 内容指针指向的空间已被删除 / 不可达时的空态 */
   notFound: 'Workspace does not exist or has been deleted',
-  // Save state echo: autosave must not be silent; saving / saved / failed always visible
+  // 保存态回显：自动保存不可静默，保存中 / 已保存 / 失败三态必须可见
   saveSaving: 'Saving…',
   saveSaved: 'Saved',
   saveFailed: 'Save failed',
   saveRetry: 'Retry',
-  /** Inline validation for an empty name (empty names are not written; waiting for valid input) */
+  /** 名称清空的行内校验（空名不落库，等待有效输入） */
   nameEmptyError: 'Name cannot be empty',
-  // Banner meta summary line (BaseUrl · auth type · service count)
+  // 横幅 meta 摘要行（BaseUrl · 认证方式 · 服务数）
   metaNoBaseUrl: 'No BaseUrl set',
   metaAuthNone: 'No auth configured',
   metaServicesCount: '{count} services',

@@ -297,8 +297,8 @@ export function EndpointDocDrawer({
                     </div>
                   )}
                   {/* 示例：文档 example 优先，无 example 时按 schema 生成
-                      （响应侧「定义侧 example 回退」同一先例——Swashbuckle
-                      类生成器常不emit请求体 example） */}
+                      （与响应侧「来自文档定义」同一先例——Swashbuckle 类
+                      生成器常不 emit 请求体 example） */}
                   <details className="grid gap-1">
                     <summary className="cursor-pointer text-xs text-muted-foreground">
                       {t('response.docBodyExample')}

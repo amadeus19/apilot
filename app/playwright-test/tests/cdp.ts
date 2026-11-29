@@ -17,7 +17,7 @@ const execFileAsync = promisify(execFile)
  * 当前仅支持单个 spec 文件（teardown 挂 per-file afterAll，见文件尾注）。
  *
  * 数据独立（领域承诺）：E2E 只写 settings 表的四个偏好键，afterAll 统一还原
- * ——Phase 1 无业务数据，偏好还原即不触碰真实用户数据。
+ * ——不写业务数据，偏好还原即不触碰真实用户数据。
  */
 
 const CDP_PORT = 9222

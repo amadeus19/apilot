@@ -1,6 +1,6 @@
 //! DevTools 门控服务：开发者开关是 F12 的唯一闸门。
 //!
-//! 实测结论（2026-09-28）：WebView2 的 F12 加速键只在 **webview 创建时**绑定
+//! WebView2 的 F12 加速键只在 **webview 创建时**绑定
 //! 一次——`SetAreDevToolsEnabled` 运行时切换（COM 调用成功）也不会复活/杀死
 //! 加速键。因此门控落点是**创建值**：主窗口由 setup 手动创建（conf 里
 //! `create = false`），`WebviewWindowBuilder::devtools()` 按 devMode 初值给出。
@@ -37,8 +37,7 @@ fn is_devtools_title(title: &str) -> bool {
 
 /// 关闭当前应用的 DevTools 窗口：EnumWindows 按标题前缀 +
 /// 「本进程的 WebView2 子树进程」双条件过滤（**DevTools 窗口 HWND 属于
-/// msedgewebview2.exe 子进程而非 app.exe**——实机验证发现的第一版按当前
-/// PID 过滤永远 closed=0），命中后逐个发 WM_CLOSE。返回关闭数。
+/// msedgewebview2.exe 子进程而非 app.exe**），命中后逐个发 WM_CLOSE。返回关闭数。
 /// 无 DevTools 时返回 0（幂等安全）；失败仅记日志不传播（旁路效应语义）。
 #[cfg(windows)]
 pub fn close_devtools_windows() -> usize {

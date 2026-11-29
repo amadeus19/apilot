@@ -127,7 +127,7 @@ function simulateTreeViewport(container: HTMLElement, height: number): void {
   })
 }
 
-/** 挂载第五视图并喂视口：首帧 queries 在途＝空态渲染，树随数据到达才
+/** 挂载工作流视图并喂视口：首帧 queries 在途＝空态渲染，树随数据到达才
  * 挂载；滚动容器就位后再喂高度（树行走 react-virtual 虚拟化，jsdom 无
  * 自动测量） */
 async function mountView(searchQuery = '') {

@@ -1,7 +1,6 @@
 //! 工作流域 IPC 命令（点分域前缀）：编辑模型 CRUD（清单 / 新建 / 重命名 /
 //! 删除 / 加载 / 保存图）、文件导出导入与执行（execute / cancel，事件经
 //! `workflow:event` 推送）；业务编排全部在 services 层。
-//! invoke_handler 注册行由调度者统一挂载。
 
 use tauri::State;
 
@@ -124,7 +123,7 @@ pub async fn workflow_delete(state: State<'_, AppState>, id: String) -> Result<(
     workflow::delete(&db.pool, &id).await
 }
 
-// —— workflow.group_*（第五视图分组树；组删连带成员回落未分组） ——
+// —— workflow.group_*（工作流视图分组树；组删连带成员回落未分组） ——
 
 /// workflow.group_list：工作空间内分组清单（创建序）。
 #[tauri::command(rename = "workflow.group_list")]

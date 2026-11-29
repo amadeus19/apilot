@@ -827,7 +827,7 @@ describe('模板校验可见反馈（非法态不再静默）', () => {
     expect(screen.getByLabelText('路径模板')).toHaveAttribute('aria-invalid', 'true')
     expect(screen.getByLabelText('路径模板')).toHaveAttribute(
       'title',
-      '路径需以 / 开头，或为 http(s):// 开头的完整地址（支持 {占位}），不能包含空格或 ?',
+      '路径需以 / 开头，或为 http(s):// 开头的完整地址（支持 {name} 占位符），不能包含空格或 ?',
     )
     // 非法态由整组描边承载（destructive），内嵌真实输入框不自绘红边
     expect(screen.getByTestId('editor-url-box')).toHaveAttribute('data-invalid')
@@ -999,7 +999,7 @@ describe('接口级超时覆写（抽屉超时行）', () => {
     expect(within(drawer).getByLabelText('标题')).toBeDisabled()
     expect(within(drawer).getByLabelText('标题')).toHaveAttribute(
       'title',
-      '标题与分组随同步文档更新',
+      '标题与分类随同步文档更新',
     )
     expect(within(drawer).getByRole('radiogroup', { name: '请求超时' })).toBeInTheDocument()
 

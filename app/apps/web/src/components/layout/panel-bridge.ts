@@ -7,7 +7,7 @@ import {
 } from '@/stores/app.store'
 
 /**
- * 分栏 imperative 桥（ADR-0005「库管几何，store 管语义」）：
+ * 分栏 imperative 桥（库管几何，store 管语义）：
  * 控制类动作（Ctrl+B / 标题栏图标 / 命令面板 / 状态行点击）不直接改 store，
  * 经此向分栏库下发分步 resize，几何事实源在库、语义镜像经 onResize 上提回
  * store。

@@ -5,8 +5,7 @@
 //! （新代 = 当前最大 generation + 1，两代之外删除）；滚动语义供拉取侧与
 //! 应用事务同一入口复用。
 
-// lib.rs 的 invoke_handler 注册行由调度者验收时统一挂载，挂载前拉取命令
-// 链路无引用面（infrastructure 模块私有）；挂载后本属性无害。
+// `list_two` 暂无生产消费方，下方的属性压抑它的 dead_code 告警
 #![allow(dead_code)]
 
 use sqlx::FromRow;

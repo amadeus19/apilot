@@ -170,7 +170,7 @@ describe('历史列表：行字段与接口名', () => {
     expect(statusOf('r-5xx').className).toContain('text-destructive')
     expect(statusOf('r-none').className).toContain('text-muted-foreground')
     // 取消行成词显示（不是裸 —）
-    expect(statusOf('r-none')).toHaveTextContent('取消')
+    expect(statusOf('r-none')).toHaveTextContent('已取消')
 
     // 次行元信息：耗时 · 相对时间 · 接口名（回落 path 段）
     const metaOf = (runId: string) =>
@@ -414,7 +414,7 @@ describe('历史列表：刷新与空态', () => {
     await waitFor(() => {
       expect(screen.getByText('暂无请求记录')).toBeInTheDocument()
     })
-    expect(screen.getByText('发送请求后，历史记录将在此显示')).toBeInTheDocument()
+    expect(screen.getByText('发送请求后，历史记录将在此显示。')).toBeInTheDocument()
     expect(screen.getByTestId('history-refresh')).toBeInTheDocument()
     expect(screen.getByTestId('history-footer')).toBeInTheDocument()
     expect(screen.getByTestId('history-total-count')).toHaveTextContent('共 0 条')
@@ -774,7 +774,7 @@ describe('历史列表：右键菜单', () => {
       expect(screen.getByText('删除历史记录')).toBeInTheDocument()
     })
     act(() => {
-      // role 收窄：状态芯片「取消」与对话框按钮同文案（取消行成词显示）
+      // 对话框取消按钮（行首状态芯片文案是「已取消」，不与按钮「取消」同文案）
       fireEvent.click(screen.getByRole('button', { name: '取消' }))
     })
     await waitFor(() => {
@@ -830,14 +830,14 @@ describe('历史列表：roving tabindex（方向键焦点导航）', () => {
 })
 
 describe('历史列表：空态 CTA 与加载指示', () => {
-  it('空态「去发送第一个请求」：无打开 Tab 时聚焦左栏接口树', async () => {
+  it('空态「发送第一个请求」：无打开 Tab 时聚焦左栏接口树', async () => {
     useAppStore.setState({ leftView: 'history' })
     stubRunList({ 1: [] })
     render(<HistoryPanel searchQuery="" onSearchChange={vi.fn()} />, {
       wrapper: createQueryWrapper(),
     })
     const cta = await screen.findByTestId('history-empty-cta')
-    expect(cta).toHaveTextContent('去发送第一个请求')
+    expect(cta).toHaveTextContent('发送第一个请求')
 
     act(() => {
       fireEvent.click(cta)

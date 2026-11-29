@@ -41,7 +41,7 @@ function resetSettingsStore(): void {
   useSettingsStore.getState().hydrateFromBoot(null, null)
 }
 
-/** 当前空间 + 工作流清单缓存种子（固定段名称解析与第五视图同源同键） */
+/** 当前空间 + 工作流清单缓存种子（固定段名称解析与工作流视图同源同键） */
 function workspaceWithWorkflows(items: { id: string; name: string }[]) {
   return createQueryWrapper((queryClient) => {
     queryClient.setQueryData(workbenchKeys.workspaces(), {

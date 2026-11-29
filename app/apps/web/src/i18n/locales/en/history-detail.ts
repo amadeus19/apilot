@@ -1,35 +1,34 @@
 /**
- * History detail tab (read-only full record).
+ * 历史详情 Tab（只读全量留痕）。
  */
 export const historyDetail = {
-  // Read-only notice (always at the top: the record is display-only; the
-  // restore action only produces an in-memory draft copy)
+  // 只读声明（顶部恒在场：记录本体只展示；恢复动作只产出内存草稿副本）
   readOnlyNotice: 'Read-only record: shows everything about this run; restore it as a draft',
-  // Restore action (disabled when the snapshot is missing)
+  // 恢复动作（快照缺失时禁用）
   restoreAsDraft: 'Restore as draft',
-  // State badge
+  // state 徽标
   statePassed: 'Passed',
   stateFailed: 'Failed',
   stateCancelled: 'Cancelled',
   copyRunId: 'Copy run ID',
-  // Summary table
+  // 元信息表
   methodLabel: 'Method',
   urlLabel: 'URL',
   durationLabel: 'Duration',
   sourceLabel: 'Source',
   timeLabel: 'Time',
   errorCodeLabel: 'Error code',
-  // Sections
+  // 分区名
   sectionSummary: 'Summary',
   sectionRequest: 'Sent request',
   requestBody: 'Request body',
   sectionResponse: 'Response snapshot',
   noSnapshot: 'Snapshot missing',
   noResponse: 'No response snapshot',
-  // Error card (failed; TIMEOUT reuses the response pane copy) and cancelled neutral card
+  // 错误卡（failed；TIMEOUT 用响应面板同款文案）与取消中性卡
   errorCardTitle: 'Request failed',
   cancelledCard: 'The request was cancelled before completion; no response snapshot was kept',
-  // Record not found (pruned by the retention cap)
+  // 记录不存在（已被封顶修剪）
   notFoundTitle: 'Record not found',
   notFoundDescription: 'This run record may have been pruned',
 } as const

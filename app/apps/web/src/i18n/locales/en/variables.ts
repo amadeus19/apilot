@@ -1,11 +1,10 @@
 /**
- * Variables domain dictionary (en): left variables tree, variable config page
- * (key-value table + effective set), BaseUrl candidates and per-tab override,
- * auth-to-secret conversion, variable config tab title.
- * 落位约定：与 zh-CN 侧成对文件同步维护（键集合一致由编译期 satisfies 保证）。
+ * 变量域字典（en）：左栏变量树、变量配置页（键值表＋生效变量集）、
+ * BaseUrl 候选与接口级覆写、认证转 Secret 变量、变量配置 Tab 标题。
+ * 键集合一致性由编译期 satisfies 保证。
  */
 export const variables = {
-  // Left panel · variables tree (two-layer tree: global categories on top + workspace ones; row menu and activation toggle)
+  // 左栏·变量树（两层树：全局分类置顶＋本空间分类；行菜单与激活切换）
   tree: {
     newCategory: 'New category',
     open: 'Open',
@@ -13,22 +12,22 @@ export const variables = {
     deactivate: 'Deactivate',
     rename: 'Rename',
     delete: 'Delete',
-    copyVariable: 'Copy variable',
+    copyVariable: 'Copy variable reference',
     moveUp: 'Move up',
     moveDown: 'Move down',
     loadFailedTitle: 'Failed to load variable categories',
     loadFailedRetry: 'Retry',
     emptyTitle: 'No variable categories',
     emptyDescription: 'Create a category to group variables and switch them as a set',
-    /** Chevron tooltip on category rows (chevron is the only expand/collapse hit zone) */
+    /** 分类行折叠指示 title（箭头是唯一展开/收起命中区） */
     expand: 'Expand',
     collapse: 'Collapse',
-    // Tree search empty result (clearing goes back to the left panel search box)
+    // 树搜索过滤空结果（清除通道回到左栏搜索框）
     searchNoResults: 'No matching categories or variables',
     searchNoResultsHint: 'Try another keyword, or clear the search to restore the full tree.',
     searchClear: 'Clear search',
   },
-  // Rename category dialog
+  // 重命名分类对话框
   renameDialog: {
     title: 'Rename category',
     description: 'The tree name and the config tab title update together',
@@ -36,7 +35,7 @@ export const variables = {
     confirm: 'Rename',
     cancel: 'Cancel',
   },
-  // New category dialog
+  // 新建分类对话框
   newCategoryDialog: {
     title: 'New variable category',
     description: 'A category is a set of variables switched together',
@@ -47,7 +46,7 @@ export const variables = {
     create: 'Create',
     cancel: 'Cancel',
   },
-  // Variable config page (banner + key-value card)
+  // 变量配置页（横幅＋键值表卡）
   config: {
     activeBadge: 'Active',
     globalBadge: 'Global',
@@ -80,20 +79,20 @@ export const variables = {
     editKey: 'Edit variable name {key}',
     emptyVariables: 'No variables',
     emptyVariablesHint:
-      'Use "Add variable" to create key-value pairs; they take effect as a set once the category is activated',
-    // Secret value column: masked by default, eye toggles plaintext, copy yields plaintext
+      'Use "Add variable" to create key-value pairs; variables in the active category take effect as a set, and global ones always apply',
+    // Secret 值列：默认掩码、眼睛临时明文、复制直接明文
     showSecret: 'Show plaintext',
     hideSecret: 'Hide plaintext',
     copySecret: 'Copy plaintext',
     categoryMissing: 'Category does not exist or has been deleted',
-    // Banner meta summary: variable count + effective-set participation
+    // 横幅 meta 摘要行：变量数＋生效参与态
     metaVariableCount: '{count} variables',
     metaActiveChain: 'Highest priority in the effective set',
     metaNotInChain: 'Not activated; excluded from the effective set',
     metaGlobalChain: 'Global fallback in the effective set',
     effectivePreview: 'Effective preview',
   },
-  // Effective preview panel (always masked, sources by fallback chain)
+  // 生效预览面板（恒掩码，按兜底链呈现来源）
   effective: {
     priorityLabel: 'Effective priority',
     noActive: 'Not activated',
@@ -105,7 +104,7 @@ export const variables = {
     searchPlaceholder: 'Search keys or values…',
     searchEmpty: 'No matching variables',
   },
-  // Variable bulk transfer (category export / import + bulk add tab; export masked by default)
+  // 变量批量进出（分类导出 / 导入＋新增批量页签；导出默认脱敏）
   transfer: {
     exportButton: 'Export JSON',
     importButton: 'Import variables',
@@ -143,9 +142,9 @@ export const variables = {
     bulkDuplicate: 'Duplicate variable name (within this batch)',
     bulkRowError: 'Line {line}: {message}',
   },
-  // Variable config tab title (rendered by TabBar; name = category name)
+  // 变量配置 Tab 标题（TabBar 呈现；title＝分类名）
   tabTitle: 'Variables · {name}',
-  // BaseUrl candidate dropdown (workspace settings page)
+  // BaseUrl 候选下拉（工作空间设置页）
   baseUrlPicker: {
     openLabel: 'BaseUrl candidates',
     title: 'BaseUrl candidates',
@@ -154,7 +153,7 @@ export const variables = {
     add: 'Add',
     remove: 'Delete candidate {url}',
   },
-  // Per-tab BaseUrl switch (URL-row address block; in-memory tab session state, plain address picker)
+  // 接口级 BaseUrl 切换（地址栏地址块；内存级 Tab 会话态，纯地址选择；会话档＝所有 Tab 生效、退出即清）
   override: {
     buttonLabel: 'Switch BaseUrl',
     activeButtonLabel: 'BaseUrl switched to {url}',
@@ -174,23 +173,23 @@ export const variables = {
     empty: 'No workspace categories yet',
     deactivateAll: 'Deactivate all',
   },
-  // `{{` variable suggest popup (triggered by typing `{{` in editor inputs; Secret values always masked)
+  // `{{` 变量联想下拉（编辑面输入 `{{` 触发；值预览 Secret 恒掩码）
   suggest: {
     empty: 'No matching variables',
     listLabel: 'Variable suggestions',
   },
-  // Hover variable resolution (closed {{key}} references show resolved value on hover, before sending)
+  // hover 变量解析（闭合 {{键}} 引用悬浮出解析值，发送前可见）
   hover: {
     secretBadge: 'Secret variable',
     undefinedBadge: 'Undefined',
   },
-  // Convert auth literal to Secret variable (inline entry in Auth tab)
+  // 认证字面量转 Secret 变量（Auth 页签行内入口）
   toSecret: {
     buttonLabel: 'Convert to Secret variable',
     noCategoryError: 'No variable category available',
     converted: 'Converted to Secret variable {key}',
   },
-  // Variable resolution preview ("Sent request" tab; resolved info rides on the send response)
+  // 变量解析预览（响应区「已发送请求」页签；resolved 信息随发送响应附带）
   preview: {
     title: 'Variable resolution',
     resolvedUrlLabel: 'Resolved URL',

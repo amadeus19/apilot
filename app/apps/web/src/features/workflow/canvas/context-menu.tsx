@@ -39,7 +39,7 @@ export interface CanvasContextMenuProps {
   onClose: () => void
   /** 复制当前选中集（节点菜单） */
   onCopy: () => void
-  /** 粘贴画布剪贴板（节点菜单） */
+  /** 粘贴复制的节点（节点菜单） */
   onPaste: () => void
   /** 删除当前 target：节点菜单删选中集，边菜单删命中边 */
   onDelete: () => void

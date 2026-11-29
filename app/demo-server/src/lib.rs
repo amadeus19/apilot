@@ -1,4 +1,4 @@
-//! demo-server：APilot 演示靶机（ADR-0008）。带 Swagger UI 的本地回环演示服务，
+//! demo-server：APilot 演示靶机。带 Swagger UI 的本地回环演示服务，
 //! 兼作 src-tauri 集成测试靶机（同进程内嵌自旋，端口 0 免就绪探测）。
 //! 定位＝测试夹具：仅经 `[dev-dependencies]` path 依赖进产品 crate，不进安装包。
 

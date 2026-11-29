@@ -89,7 +89,7 @@ export function SnapshotWindowApp() {
   const resolvedTheme = useSettingsStore(selectResolvedTheme)
 
   // 定格载荷拉取：mount 一次＋窗口聚焦重拉（复用语义的闭合点——主窗重复
-  // 点「悬浮」时 Rust 侧只替换暂存并聚焦本窗，本窗凭聚焦感知注入新快照，
+  // 点「快照窗」时 Rust 侧只替换暂存并聚焦本窗，本窗凭聚焦感知注入新快照，
   // 单例替换窗口内容）。重拉按「暂存与最近注入不同」判变更：暂存未变
   // （如用户在主窗与快照窗间来回切换）不动展示态——本地编辑稿（粘贴 /
   // 格式化结果）不因聚焦被覆写丢失。失败与 null 同为空态（小窗不放大
@@ -302,7 +302,7 @@ export function SnapshotWindowApp() {
       {hasContent && payload ? (
         // 与响应区 Pretty 同款装配：Monaco 只读底座打开受控编辑（行号＋
         // 层级折叠＋划选复制内建）——可编辑以粘贴外部内容格式化，复用
-        // 同一悬浮窗；编辑只动本地展示态，不回写 Rust 暂存
+        // 同一个快照窗；编辑只动本地展示态，不回写 Rust 暂存
         <div
           className="relative min-h-0 flex-1"
           data-testid={payload.contentType === 'json' ? 'snapshot-json' : 'snapshot-text'}

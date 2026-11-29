@@ -154,7 +154,7 @@ export function ResponseBodyPane({ result, tabId }: { result: RunResultDto; tabI
   const resolvedTheme = useSettingsStore(selectResolvedTheme)
   const mode = useResponseStore((s) => s.bodyModes[tabId] ?? 'pretty')
   const setBodyMode = useResponseStore((s) => s.setBodyMode)
-  // 悬浮快照的窗口标题：当前 Tab / 接口名（防御态空串）
+  // 快照窗的窗口标题：当前 Tab / 接口名（防御态空串）
   const tabTitle = useTabsStore((s) => s.tabs.find((tab) => tab.id === tabId)?.title ?? '')
 
   // 换行开关（视图偏好，跨请求保持）：默认关——与请求区 Body 编辑同一
@@ -177,7 +177,7 @@ export function ResponseBodyPane({ result, tabId }: { result: RunResultDto; tabI
   // 文件档原始字节缓存（惰性拉取）：编码重解码 / Preview / 加载全量共用，
   // 内存档不经此态（rawBase64 就地可得）
   const [fileBytes, setFileBytes] = React.useState<BytesState>({ state: 'idle' })
-  // 悬浮快照在途态：建窗是 async command（含 WebView2 初始化，数百毫秒级），
+  // 快照窗在途态：建窗是 async command（含 WebView2 初始化，数百毫秒级），
   // 按钮切 loading 图标给出「已受理」的即时反馈，落定恢复
   const [snapshotPending, setSnapshotPending] = React.useState(false)
   if (seededRunId !== result.runId) {
@@ -380,7 +380,7 @@ export function ResponseBodyPane({ result, tabId }: { result: RunResultDto; tabI
     formattedJson !== null ? formattedJson : formattedXml !== null ? formattedXml : rawText
   const displayText = mode === 'pretty' ? prettyText : rawText
 
-  /** 悬浮快照：定格当前 Pretty 口径文本到独立小窗（不重复格式化，直接复用
+  /** 快照窗：定格当前 Pretty 口径文本到独立小窗（不重复格式化，直接复用
    * 上方格式化结果；contentType 随格式化成败判 json / text） */
   const handleSnapshot = () => {
     if (snapshotPending) return
@@ -515,7 +515,7 @@ export function ResponseBodyPane({ result, tabId }: { result: RunResultDto; tabI
           <WrapTextIcon aria-hidden />
         </Button>
         <div className="ml-auto flex items-center gap-1.5">
-          {/* 悬浮查看：定格当前响应 Pretty 文本到独立快照小窗（body 为空禁用；
+          {/* 快照窗：定格当前响应 Pretty 文本到独立快照小窗（body 为空禁用；
               建窗在途切 loading 图标——首个反馈窗口，防「点了没反应」） */}
           <Button
             variant="ghost"

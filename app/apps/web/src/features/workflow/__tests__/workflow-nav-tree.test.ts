@@ -18,7 +18,7 @@ function item(id: string, name: string, groupId: string | null): WorkflowSummary
   }
 }
 
-describe('buildWorkflowNavIndex：第五视图分组树归约', () => {
+describe('buildWorkflowNavIndex：工作流视图分组树归约', () => {
   it('分组按创建序在前（repo 保序返回），未分组工作流尾置；组内行按清单序', () => {
     const index = buildWorkflowNavIndex(
       [

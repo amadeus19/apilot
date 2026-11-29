@@ -186,7 +186,7 @@ export function HistoryDetailPane({ runId }: { runId: string }) {
       data-run-id={runId}
     >
       {/* 限宽列：历史详情页形态＝左对齐窄间距（mx-0 gap-4 覆盖详情页默认的
-          居中 gap-5——本页无横幅等全宽锚点，拍板形态即靠左限宽） */}
+          居中 gap-5——本页无横幅等全宽锚点，取靠左限宽形态） */}
       <DetailContentColumn className="mx-0 gap-4">
         {/* 只读声明行：记录本体只展示；「恢复为草稿」产出内存副本（不落库） */}
         <div className="flex items-center justify-between gap-3">

@@ -36,7 +36,7 @@ export interface NodeExecutionUiState {
   durationMs?: number
   errorCode?: string
   errorMessage?: string
-  /** 节点产物摘要（提取 / 存变量落键；Rust 侧已按敏感口径掩码） */
+  /** 节点产物摘要（提取 / 断言通过计数 / 条件命中分支；Rust 侧已按敏感口径掩码） */
   output?: string
   /** 断言逐规则结果（断言节点专用；期望 vs 实际，actual 已按敏感口径掩码） */
   assertions?: AssertionEntryDto[]
@@ -45,7 +45,7 @@ export interface NodeExecutionUiState {
   request?: NodeRequestDetailDto
   /** 响应明细（状态码＋响应体掩码摘要）。同 request，只随终态记录到达 */
   response?: NodeResponseDetailDto
-  /** 写回清单（存变量节点写回成功逐条；值已按条目敏感标记掩码）。
+  /** 写回清单（参数提取节点写回分支成功时逐条；值已按条目敏感标记掩码）。
    * 同 request，只随终态记录到达 */
   writebacks?: WritebackEntryDto[]
 }

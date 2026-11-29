@@ -21,8 +21,8 @@ import {
 import { CANDIDATE_TRIGGER_CLASS } from './candidate-trigger'
 
 /**
- * BaseUrl 候选与接口级覆写控件（spec 定案：候选＝纯 GUI 备选清单，删除候选
- * 不影响 workspaces.base_url 生效值；接口级覆写＝内存级 Tab 会话态，不落库）。
+ * BaseUrl 候选与接口级覆写控件：候选＝纯 GUI 备选清单，删除候选
+ * 不影响 workspaces.base_url 生效值；接口级覆写＝内存级 Tab 会话态，不落库。
  *
  * 两个消费面共用候选行呈现：
  * - 设置页（BaseUrlCandidatesControl）：点候选＝替换生效值（由消费方写

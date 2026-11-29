@@ -2,7 +2,7 @@ import { expect, invokeIpc, ensureAppPage, restartApp, currentPage, test } from 
 import type { Page } from '@playwright/test'
 
 /**
- * Phase 3 工作台 E2E（spec §8.3 七场景）：领域树与编辑、Tab 生命周期、
+ * 工作台 E2E（七场景）：领域树与编辑、Tab 生命周期、
  * 分栏、命令面板、资源清理。真实 Tauri 实例（CDP）。
  *
  * 数据独立（领域承诺）：全部测试数据收敛在「E2E 测试工作空间」内——
@@ -134,7 +134,7 @@ test.describe('Phase 3 工作台 E2E', () => {
     await expect(endpointRow).toBeVisible()
     await expect(page.getByTestId('api-tree-counts')).toHaveText(/1 个服务 · 1 个接口/)
 
-    // 编辑器形态与发送钮（Phase 4 起发送已接线；按钮 testid 定位——
+    // 编辑器形态与发送钮（按钮 testid 定位——
     // 「发送请求」空态钮同名前缀会撞 role+name 查询）
     await expect(page.getByTestId('endpoint-editor')).toBeVisible()
     await expect(page.getByTestId('editor-send-button')).toBeVisible()
@@ -210,7 +210,7 @@ test.describe('Phase 3 工作台 E2E', () => {
 
   test('场景三：树搜索过滤 / 无结果空态 / 清除恢复展开快照', async ({ appPage }) => {
     const page = appPage
-    const search = page.getByRole('searchbox', { name: '搜索接口' })
+    const search = page.getByRole('searchbox', { name: '搜索接口…' })
 
     // 无结果空态
     await search.fill('不存在xyz')
@@ -406,9 +406,9 @@ test.describe('Phase 3 工作台 E2E', () => {
     await expect(dialog).toHaveCount(0)
     await page.getByTestId('endpoint-editor').click()
     await page.keyboard.press('Control+k')
-    await expect(page.getByRole('searchbox', { name: '搜索接口' })).not.toBeFocused()
+    await expect(page.getByRole('searchbox', { name: '搜索接口…' })).not.toBeFocused()
     await page.keyboard.press('Control+Alt+e')
-    await expect(page.getByRole('searchbox', { name: '搜索接口' })).toBeFocused()
+    await expect(page.getByRole('searchbox', { name: '搜索接口…' })).toBeFocused()
     // 恢复默认键位（Ctrl+K 语义不变；恢复默认收在行尾「···」菜单里）
     await page.keyboard.press('Control+,')
     await page.getByRole('dialog').getByRole('button', { name: '快捷键' }).click()
@@ -420,7 +420,7 @@ test.describe('Phase 3 工作台 E2E', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.keyboard.press('Control+k')
-    await expect(page.getByRole('searchbox', { name: '搜索接口' })).toBeFocused()
+    await expect(page.getByRole('searchbox', { name: '搜索接口…' })).toBeFocused()
   })
 
   test('场景七：关 Tab 清理——诊断计数不随开关循环增长', async ({ appPage }) => {

@@ -15,7 +15,7 @@ import {
 /**
  * 应用 Provider 收口：ThemeProvider 双动作线——html class / data-accent
  * 与原生标题栏 setTheme()（system → null 恢复跟随）；onThemeChanged 订阅的
- * unlisten 归本 Provider 清理（资源所有权四问）。Monaco 联动 Phase 4 预留。
+ * unlisten 归本 Provider 清理（资源所有权四问）。Monaco 联动预留。
  */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const resolvedTheme = useSettingsStore(selectResolvedTheme)

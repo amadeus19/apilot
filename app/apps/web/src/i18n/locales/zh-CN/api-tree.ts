@@ -20,7 +20,7 @@ export const apiTree = {
   syncBadgeNew: '新增',
   syncBadgeChanged: '变更',
   syncBadgeNewHint: '上次同步新增的接口，下次同步后清除标识',
-  syncBadgeChangedHint: '上次同步更新的接口，下次同步后清除标识',
+  syncBadgeChangedHint: '上次同步变更的接口，下次同步后清除标识',
   countLine: '{services} 个服务 · {endpoints} 个接口',
   // 一键展开 / 收起（左栏搜索行尾部动作）
   expandAll: '展开全部',

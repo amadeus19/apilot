@@ -1,79 +1,78 @@
 /**
- * Workspace and services domain dictionary (en): left-panel two-level tree
- * (context actions, create / rename / delete / switch, service edit & delete,
- * bulk import wizard) plus the title-bar switcher.
- * 与 zh-CN 侧成对文件同步维护。
+ * 工作空间与服务域字典（en）：左栏工作空间树视图（两级树、
+ * 右键动作、新建 / 重命名 / 删除 / 切换、服务编辑与删除、批量导入向导）
+ * 与标题栏切换器。
  */
 export const workspace = {
-  // —— Tree view (load-failed & search-empty states) ——
+  // —— 树视图（加载失败态与搜索空态） ——
   loadFailedTitle: 'Failed to load workspaces',
   loadFailedRetry: 'Retry',
   searchNoResults: 'No matching workspaces or services',
   searchNoResultsHint: 'Try another keyword, or clear the search to restore the full tree.',
   searchClear: 'Clear search',
 
-  // —— Tree & bottom action ——
+  // —— 树与底部动作 ——
   newWorkspace: 'New workspace',
   newService: 'New service',
   importEntry: 'Bulk import',
-  /** No doc URL = manual-only container, skipped by sync */
-  serviceNoDoc: 'No doc URL',
+  /** 无文档地址＝纯手工容器，同步跳过 */
+  serviceNoDoc: 'No document URL',
 
-  // —— Workspace detail service list ——
+  // —— 工作空间详情页服务列表 ——
   serviceSectionTitle: 'Services',
   serviceEmptyTitle: 'No services yet',
   serviceStatusHeader: 'Status',
   serviceActionsHeader: 'Actions',
   serviceListEmpty: 'No services yet. Create one or bulk import from docs.',
 
-  // —— Row actions (menu items) ——
+  // —— 行动作（菜单项） ——
   actionSetCurrent: 'Set as current',
-  /** Header badge for the current workspace (the set-current button shows otherwise) */
+  /** 当前空间页头徽章（非当前空间才显示「设为当前」按钮） */
   currentBadge: 'Current',
   actionRename: 'Rename',
   actionEdit: 'Edit',
   actionDelete: 'Delete',
 
-  // —— Double-click to set current (row gesture feedback) ——
-  /** One-shot toast on success (action slot switches back to the previous workspace) */
+  // —— 双击设当前（行手势反馈） ——
+  /** 切换成功的一次性 toast（action 位可切回原空间） */
   switchedToast: 'Switched to "{name}"',
   switchBack: 'Switch back',
-  /** Workspace row title: double-click gesture hint */
+  /** 工作空间行 title：双击手势提示 */
   doubleClickHint: 'Double-click to set as current workspace',
-  /** Chevron tooltip on workspace rows (chevron is the only expand/collapse hit zone) */
+  /** 工作空间行折叠指示 title（箭头是唯一展开/收起命中区） */
   expand: 'Expand',
   collapse: 'Collapse',
 
-  // —— Sort actions (keyboard alternative to drag & drop) ——
+  // —— 排序动作（拖拽的键盘替代通道） ——
   moveUp: 'Move up',
   moveDown: 'Move down',
 
-  // —— Shared form copy ——
+  // —— 通用表单 ——
   cancel: 'Cancel',
   save: 'Save',
 
-  // —— Workspace form and delete confirm ——
+  // —— 工作空间表单与删除确认 ——
   wsNewTitle: 'New workspace',
   wsRenameTitle: 'Rename workspace',
   wsNameLabel: 'Name',
-  /** Cascade scope made explicit: deletion accepts data loss */
+  /** 级联范围明示：删除接受数据消失 */
   wsDeleteTitle: 'Delete workspace',
   wsDeleteDescription:
-    'This permanently deletes "{name}" with all its services, endpoints and test data. This cannot be undone.',
+    'This permanently deletes "{name}" with all its services, endpoints, test data, variables and workflows. This cannot be undone.',
   wsDeleteConfirm: 'Delete',
 
-  // —— Service form and delete confirm ——
+  // —— 服务表单与删除确认 ——
   serviceNewTitle: 'New service',
   serviceEditTitle: 'Edit service',
   serviceNameLabel: 'Service name',
-  serviceDocUrlLabel: 'Doc URL',
+  serviceDocUrlLabel: 'Document URL',
   serviceDocUrlPlaceholder: '/swagger/v1/swagger.json (optional)',
   serviceDeleteTitle: 'Delete service',
   serviceDeleteDescription:
-    'This permanently deletes "{name}" with its endpoint definitions and test data. This cannot be undone.',
+    'This permanently deletes "{name}" with its endpoint definitions, test data and pins. This cannot be undone.',
   serviceDeleteConfirm: 'Delete',
 
-  // —— Bulk import wizard (Swashbuckle entry page discovery) ——
+  // —— 批量导入向导（Swashbuckle 入口页发现） ——
   importTitle: 'Bulk import services',
   importEntryLabel: 'Entry page URL',
   importEntryPlaceholder: '/swagger or https://host/swagger',
@@ -81,28 +80,28 @@ export const workspace = {
   importDiscoverAction: 'Discover',
   importDiscovering: 'Discovering…',
   importFoundCount: 'Discovered {count} groups',
-  /** Bulk-select a11y name on the groups step header (name-colliding rows are always excluded) */
+  /** 勾选步表头全选无障碍名（全选集恒排除名称撞车行） */
   importSelectAll: 'Select all groups',
-  /** Name collides with an existing service (unchecked by default; force-checking appends a counter on import) */
-  importExistsBadge: 'Exists',
+  /** 名称与现有服务重复（默认不勾选，可强行勾选，落库自动追加序号） */
+  importExistsBadge: 'Duplicate name',
   importUrlExistsBadge: 'Duplicate URL',
   importImportAction: 'Import {count} services',
   importImporting: 'Importing…',
   importBack: 'Back',
 
-  // —— Entry page URL candidates (global user-maintained list; pick to fill,
-  //    per-row delete, add at the bottom) ——
-  /** Accessible name and tooltip of the edge trigger button */
+  // —— 入口页地址候选（全局清单，用户维护；点选回填、
+  //    行尾删除、底部新增） ——
+  /** 输入框右缘候选触发钮的无障碍名兼悬浮提示 */
   importEntryCandidatesOpen: 'Entry page candidates',
   importEntryCandidatesEmpty: 'No candidates yet. Add one below.',
-  /** Add-row placeholder doubles as its aria label (placeholder copy) */
+  /** 新增行的占位符兼 aria 标签（占位符类文案） */
   importEntryCandidatesAddPlaceholder: 'Type a URL and press Enter to add',
   importEntryCandidatesAdd: 'Add candidate',
-  /** Per-row delete a11y name and tooltip ({url} identifies the target row) */
+  /** 行尾删除钮无障碍名与悬浮提示（{url} 位标识目标行） */
   importEntryCandidatesRemove: 'Remove candidate {url}',
-  /** Full-list notice (32 max, intercepted before write) */
+  /** 满额提示（至多 32 条，写前拦截） */
   importEntryCandidatesLimit: 'Up to 32 candidates. Cannot add more.',
-  /** Whole-key byte limit notice (candidate list persists under a 4096-byte settings value cap) */
+  /** 整键字节超限提示（候选清单落库单键 4096 字节，写前拦截） */
   importEntryCandidatesStorageFull:
     'The candidate list has reached its storage limit; remove some candidates to add more',
 } as const

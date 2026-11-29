@@ -73,7 +73,7 @@ export const SEMANTIC_ICONS = {
   secretHide: EyeOffIcon,
   /** 认证字面量转 Secret 变量动作：盾＋勾＝「收编为受保护变量」 */
   secretConvert: ShieldCheckIcon,
-  /** BaseUrl 指向切换（设置页候选下拉与接口级覆写入口共用语义） */
+  /** 候选触发钮（BaseUrl 候选控件与批量导入的入口页地址候选共用） */
   baseUrlSwitch: Link2Icon,
   /** 树全展开（左栏视图头部动作）：双箭头上下张开 */
   treeExpandAll: ChevronsUpDownIcon,

@@ -394,7 +394,7 @@ describe('SettingsDialog', () => {
       ).not.toBeInTheDocument()
     }
 
-    // 「同步」命中通用组：并行拉取偏好迁入通用组后，导航名（含描述）是其可发现路径
+    // 「同步」命中通用组：并行拉取偏好迁入通用组后，keywords 别名是其可发现路径
     await user.clear(search)
     await user.type(search, '同步')
     expect(screen.getByRole('button', { name: /通用/ })).toBeInTheDocument()
@@ -599,7 +599,7 @@ describe('SettingsDialog', () => {
     expect(await screen.findByTestId('backup-restart-confirm')).toBeInTheDocument()
     // 正文重申窗口期写入丢失口径
     expect(
-      screen.getByText('重启应用后生效；受理后到重启前的数据写入将被备份内容替换，请尽快重启。'),
+      screen.getByText('重启应用后生效；暂存后到重启前的数据写入将被备份内容替换，请尽快重启。'),
     ).toBeInTheDocument()
 
     // 「立即重启」：官方 process 插件 relaunch（应用随即退出）

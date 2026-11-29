@@ -57,7 +57,7 @@ export const workspace = {
   wsNameLabel: '名称',
   /** 级联范围明示：删除接受数据消失 */
   wsDeleteTitle: '删除工作空间',
-  wsDeleteDescription: '将永久删除「{name}」及其全部服务、接口与测试数据，不可恢复。',
+  wsDeleteDescription: '将永久删除「{name}」及其全部服务、接口、测试数据、变量与工作流，不可恢复。',
   wsDeleteConfirm: '删除',
 
   // —— 服务表单与删除确认 ——
@@ -67,7 +67,7 @@ export const workspace = {
   serviceDocUrlLabel: '文档地址',
   serviceDocUrlPlaceholder: '/swagger/v1/swagger.json（可选）',
   serviceDeleteTitle: '删除服务',
-  serviceDeleteDescription: '将永久删除「{name}」及其接口定义与测试数据，不可恢复。',
+  serviceDeleteDescription: '将永久删除「{name}」及其接口定义、测试数据与置顶，不可恢复。',
   serviceDeleteConfirm: '删除',
 
   // —— 批量导入向导（Swashbuckle 入口页发现） ——
@@ -81,7 +81,7 @@ export const workspace = {
   /** 勾选步表头全选无障碍名（全选集恒排除名称撞车行） */
   importSelectAll: '全选分组',
   /** 名称与现有服务重复（默认不勾选，可强行勾选，落库自动追加序号） */
-  importExistsBadge: '已存在',
+  importExistsBadge: '名称重复',
   importUrlExistsBadge: '地址重复',
   importImportAction: '导入 {count} 个服务',
   importImporting: '导入中…',

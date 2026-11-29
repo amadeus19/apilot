@@ -4,7 +4,7 @@ import { create } from 'zustand'
  * App Shell UI 状态——左栏视图、面板语义开关与宽度镜像、临时主题内存态。
  * 仅短生命周期 UI 状态；持久偏好（theme/locale 等）归 settings.store。
  *
- * 分栏模型（ADR-0005「库管几何，store 管语义」）：面板尺寸的运行时事实源
+ * 分栏模型（库管几何，store 管语义）：面板尺寸的运行时事实源
  * 在 react-resizable-panels（非受控 + imperative api），本 store 只持语义
  * 开关（收起/展开）与宽度镜像（持久化与消费方读取用）；外部动作经
  * panel-bridge 向库下发分步 resize 动画，几何变化经 onResize 上提镜像。

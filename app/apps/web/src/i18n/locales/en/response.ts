@@ -1,19 +1,18 @@
 /**
- * Response pane (consumed by features/http: status line, three sections, error triage, SSE view);
- * paired with the zh-CN side file and kept in sync.
+ * 响应面板域（features/http 消费：状态行、三分区、错误三分、SSE 流式视图）。
  */
 export const response = {
-  // Status line
+  // 状态行
   sending: 'Sending…',
-  // Sending content-area placeholder (quiet hint: no action buttons — cancel lives in the address-bar button)
+  // 发送中内容区占位（安静提示：不放动作按钮——取消入口在地址栏按钮）
   waitingResponse: 'Waiting for response…',
   noResponse: 'No response',
   cancelled: 'Cancelled',
-  // Three sections (Body / Headers stay untranslated per the never-translate list)
+  // 三分区（Body / Headers 恒英文原样，不翻译）
   sentRequest: 'Sent request',
-  // Body view (Pretty / Raw stay untranslated)
+  // Body 视图（Pretty / Raw 恒英文原样）
   truncated: 'Truncated',
-  // Tier badge (full body = the complete body is at hand; preview = prefix snippet only)
+  // 分级徽标（全文＝响应体全量在手；预览＝超大响应仅前缀片段）
   tierFullMemory: 'Full body (memory)',
   tierFullFile: 'Full body (file)',
   tierPreview: 'Preview',
@@ -28,24 +27,24 @@ export const response = {
   backToPreview: 'Back to preview',
   sizeLimited: 'Full view is limited by size',
   toggleWrap: 'Word wrap',
-  // Floating snapshot window (triggered from the Body toolbar; freezes the current response in its own window)
-  snapshotButton: 'Float',
+  // 快照窗（Body 工具栏触发，独立窗口定格当前响应）
+  snapshotButton: 'Snapshot window',
   snapshotButtonHint: 'Freeze the current response in a separate window',
   snapshotAlwaysOnTop: 'Always on top',
   snapshotEmpty: 'No response content in this snapshot window',
   snapshotFormat: 'Format',
   snapshotFormatInvalid: 'Content is not valid JSON',
-  // Sent request section (redaction)
+  // 已发送请求分区（脱敏）
   showSecrets: 'Show secrets',
   hideSecrets: 'Hide secrets',
   copyUrl: 'Copy URL',
   copyAllHeaders: 'Copy all headers',
   copyAllHeadersHint: 'Sensitive header values are copied masked as ***',
-  // Headers tab filter (substring, case-insensitive)
+  // Headers 页签过滤（子串、大小写不敏感）
   headersFilterLabel: 'Filter headers',
   headersFilterPlaceholder: 'Filter headers…',
   headersFilterEmpty: 'No matching headers',
-  // Header "save as variable" (row action + naming popover)
+  // 响应头「存为变量」（行内动作＋命名浮层）
   headerVariable: {
     actionLabel: 'Save {name} as variable',
     title: 'Save as variable',
@@ -58,12 +57,12 @@ export const response = {
     openVariables: 'Open variables view',
     savedToast: 'Saved as variable {key}',
   },
-  // Error triage
+  // 错误三分
   timeoutTitle: 'Request timed out',
   timeoutMessage: 'Terminated by the timeout setting',
   timeoutOpenSettings: 'Adjust timeout settings',
   errorTitle: 'Request failed',
-  // SSE streaming view
+  // SSE 流式视图
   streamButton: 'Stream',
   streamStop: 'Stop',
   streamDone: 'Stream ended',
@@ -71,26 +70,26 @@ export const response = {
   streamErrorTitle: 'Streaming failed',
   streamReceived: 'Received {size}',
   streamBackToLatest: 'Back to latest',
-  // Empty-state "Send request" CTA (sends the current editor draft via the draft bridge)
+  // 空态「发送请求」CTA（经草稿桥取当前编辑器草稿直接发送）
   emptySendCta: 'Send request',
-  // Preview view (renderable-type detection and hints)
+  // Preview 视图（可渲染类型判定与提示）
   previewUnavailable:
     'Preview is only available for renderable types (HTML / images / PDF / text) — the current response is binary ({contentType}).',
   contentTypeNone: 'unknown type',
   previewFrameLabel: 'Response preview',
-  // Format / charset selectors (view-layer concerns: highlighting, formatting availability, re-decoding)
+  // 格式 / 编码选择器（视图层口径：高亮语言、格式化可用性、按字节重解码）
   formatSelectorLabel: 'Body format',
   formatSelectorHint: 'Body format (affects highlighting and formatting availability)',
   charsetSelectorLabel: 'Body encoding',
   charsetSelectorHint: 'Body encoding (decodes the text again with this charset)',
   charsetDecodeFailed: 'Failed to decode as {charset}; showing UTF-8 instead.',
-  // Endpoint doc preview drawer (data source = synced definition metadata; sync endpoints only)
+  // 接口文档预览抽屉（数据源＝同步定义侧元数据；仅同步接口有入口）
   docButton: 'Endpoint docs',
   docTitle: 'Endpoint docs',
   docClose: 'Close the docs drawer',
   docLoading: 'Loading docs…',
   docLoadFailed: 'Failed to load docs; please retry',
-  docEmpty: 'No doc data yet; generated on the first sync apply',
+  docEmpty: 'No doc data yet; generated once the first sync is applied',
   docNoDescription: 'No description',
   docSummarySection: 'Summary',
   docParamsSection: 'Parameters',
@@ -104,10 +103,10 @@ export const response = {
   docBodyExample: 'Request body example',
   docNoRequestBody: 'No request body',
   docResponsesSection: 'Responses',
-  docResponseTrack: 'Presentation track',
+  docResponseTrack: 'Presentation',
   docTrackSample: 'Sample',
   docTrackStructure: 'Structure',
-  docSourceDefined: 'Definition-side example',
+  docSourceDefined: 'From the document definition',
   docSourceGenerated: 'Generated from schema',
   docResponseNoBody: 'No response body',
 } as const

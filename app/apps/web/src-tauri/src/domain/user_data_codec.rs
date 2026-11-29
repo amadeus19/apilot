@@ -17,7 +17,7 @@ use serde_json::Value;
 /// 非布尔形态缺省启用；禁用行发送面全链路过滤（path 填充 / query / 头 /
 /// 表单体与镜像）。`type_` / `description` 为可选标注（type 合法域约束在
 /// UI 层，此处不做用途校验）：容忍缺失或非字符串形态，发送面不消费
-/// （query / path / 头 / 表单值恒字符串上线），为 API 文档同步与后续阶段供料。
+/// （query / path / 头 / 表单值恒字符串上线），为 API 文档同步供料。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KvRow {
     pub key: String,

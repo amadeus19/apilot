@@ -14,7 +14,7 @@ export function consoleTabForRunSignal(issueCount: number): WorkflowConsoleTab {
 /**
  * 活跃 tab 侧失去内容而另一侧有内容时的回落目标（null＝无需回落）。调用
  * 方在渲染期以返回值驱动自身 setState（派生态调整模式）——修复完校验问
- * 题、第五视图失败徽标打开（校验无问题）等空侧活跃场景自动落到有内容的
+ * 题、工作流视图失败徽标打开（校验无问题）等空侧活跃场景自动落到有内容的
  * 一侧；信号切换的目标 tab 必有内容，与此回落不冲突。
  */
 export function consoleTabFallback(

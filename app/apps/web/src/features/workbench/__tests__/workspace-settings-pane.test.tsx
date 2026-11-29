@@ -351,7 +351,7 @@ describe('工作空间详情页（按查看对象参数化）', () => {
 
   it('拍板版式（三卡分节）：基本信息 / 认证 / 服务 卡标题呈现，说明性赘述不回归', async () => {
     await renderPane('w1')
-    // 16 号拍板（变体 D）：居中限宽三卡——分节卡标题是版式的结构锚点
+    // 版式：居中限宽三卡——分节卡标题是版式的结构锚点
     expect(screen.getByRole('heading', { name: '基本信息' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '认证' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /服务/ })).toBeInTheDocument()

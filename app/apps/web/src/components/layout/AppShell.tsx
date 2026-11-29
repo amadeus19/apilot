@@ -56,7 +56,7 @@ interface PanelSizeLike {
 /**
  * App Shell 布局根：标题栏 / 左栏（图标栏＋面板）/ 工作台主区 / 状态栏。
  *
- * 分栏体系（ADR-0005）：内容区完全由 react-resizable-panels 划分——
+ * 分栏体系：内容区完全由 react-resizable-panels 划分——
  * 外层左右 Group（左栏 | 主区）；标签栏是主区顶部固定 chrome（分栏结构外），
  * 主区上下两段 Panel：请求编辑区（不可折叠、minSize 保底）、响应区
  * （可折叠为状态行条带）。标题栏 / 状态栏是固定 chrome，不在分栏结构内。

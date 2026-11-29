@@ -289,7 +289,7 @@ export function VariablesView({
   onSearchChange?: (value: string) => void
 }) {
   const { t } = useI18n()
-  // 右键「复制变量」的复制反馈（剪贴板＋toast 与复制按钮同一实现源）
+  // 右键「复制变量引用」的复制反馈（剪贴板＋toast 与复制按钮同一实现源）
   const uiText = useUiText()
   const { data: workspaces } = useWorkspacesQuery()
   const workspaceId = workspaces?.currentId ?? null

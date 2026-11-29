@@ -33,6 +33,6 @@ export const commandPalette = {
   cmdUndoWorkflow: '撤销工作流编辑',
   cmdRedoWorkflow: '重做工作流编辑',
   cmdCopyWorkflowSelection: '复制画布选中节点',
-  cmdPasteWorkflowSelection: '粘贴画布剪贴板',
+  cmdPasteWorkflowSelection: '粘贴复制的节点',
   cmdRenameWorkflowNode: '重命名选中节点',
 } as const

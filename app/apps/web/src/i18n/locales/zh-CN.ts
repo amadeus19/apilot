@@ -35,7 +35,7 @@ import { workflows } from './zh-CN/workflows'
 /**
  * 基准形状类型：键结构逐层保留，string 字面量值放宽为 string；
  * 复数节点（含 other 键的叶对象）放宽为 `{ one?; other }`——zh-CN 只写 other、
- * en 可补 one 形态而不触发多译报错。Phase 1 字典分组对象不含 other 键，特判安全。
+ * en 可补 one 形态而不触发多译报错。字典分组对象不含 other 键，特判安全。
  */
 export type DictShape<T> = T extends string
   ? string

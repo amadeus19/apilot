@@ -89,7 +89,7 @@ export function useSetCurrentWorkspaceMutation() {
 }
 
 /**
- * 新建工作空间的产品预置默认值（2026-10-21 用户裁定）：BaseUrl 指向本地
+ * 新建工作空间的产品预置默认值：BaseUrl 指向本地
  * Flask 型开发服务、认证预置 bearer 令牌变量——多数新空间开箱即可发请求；
  * 建后详情页随时可改。auth 为认证配置 JSON，与 workspace.set_auth 写路径
  * 同口径（serializeAuthDraft 的产物形态）。

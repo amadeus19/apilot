@@ -399,7 +399,7 @@ pub(super) async fn execute_extract_node(
         }
     }
 
-    // 写回分支（语义整体搬迁自存变量节点）：按分类名在本空间解析、未命中
+    // 写回分支：按分类名在本空间解析、未命中
     // 自愈重建同名分类、变量键 upsert、执行到即写不回滚
     let mut writebacks = Vec::new();
     if config.writeback.enabled {
@@ -684,7 +684,7 @@ mod tests {
             .collect();
         assert_eq!(completed_output, vec!["token = ***".to_owned()]);
 
-        // 写回落库：分类按名自愈重建、token 明文入库（库内明文 / 展示掩码定案）
+        // 写回落库：分类按名自愈重建、token 明文入库（库内明文、展示掩码）
         let categories = variable_repo::list_workspace_categories(&fx.pool, "w1")
             .await
             .unwrap();

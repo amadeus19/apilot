@@ -25,8 +25,8 @@ use crate::domain::redact;
 pub const GRAPH_SCHEMA_VERSION: u32 = 3;
 
 /// 节点类型全集（10 类）：流程（开始 / 结束）、请求、数据（参数提取）、
-/// 逻辑（条件判断 / 并行 / Join）、控制（延时 / 重试 / 断言）。存变量已
-/// 并入参数提取的写回分支，不再是独立节点。
+/// 逻辑（条件判断 / 并行 / Join）、控制（延时 / 重试 / 断言）。存变量无独立
+/// kind，写回由参数提取节点的写回分支承担。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkflowNodeKind {
@@ -527,7 +527,7 @@ pub struct NewWorkflow {
     pub group_id: Option<String>,
 }
 
-/// 存储的工作流分组（第五视图分组树行；名称唯一性按工作空间由服务层校验，
+/// 存储的工作流分组（工作流视图分组树行；名称唯一性按工作空间由服务层校验，
 /// sort_order＝组间呈现序）。
 #[derive(Debug, Clone, FromRow)]
 pub struct WorkflowGroup {

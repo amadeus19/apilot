@@ -1,5 +1,5 @@
 /**
- * Global text context menu (custom actions after intercepting the native menu).
+ * 全局文本右键菜单（原生菜单一律拦截后的自绘文本操作）。
  */
 export const contextmenu = {
   undo: 'Undo',

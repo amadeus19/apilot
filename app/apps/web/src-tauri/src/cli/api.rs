@@ -33,7 +33,7 @@ pub(crate) struct ApiCommand {
 
 #[derive(Debug, Subcommand)]
 pub(super) enum ApiSub {
-    /// 列出当前工作空间全部接口（树遍历序）
+    /// 列出当前工作空间全部接口（顺序同界面接口树）
     List,
     /// 按关键词搜索接口（标题/路径/分类名/方法四字段子串，不区分大小写）
     Search {
@@ -49,14 +49,14 @@ pub(super) enum ApiSub {
         #[arg(long)]
         service: Option<String>,
     },
-    /// 执行接口（覆写参数试跑；exit 0 含 4xx/5xx，成败判定交消费者）
+    /// 执行接口（覆写只作用于本次、不写回；exit 0 含 4xx/5xx，成败判定交消费者）
     Run(RunArgs),
 }
 
 /// `api run` 参数。
 #[derive(Debug, Args)]
 pub(super) struct RunArgs {
-    /// 接口 id＝稳定键（含空格需 shell 引号）或 UUID
+    /// 接口 id＝稳定键（`方法 + 空格 + 路由模板`，含空格需 shell 引号）或 UUID
     #[arg(value_name = "ID")]
     pub id: String,
     /// 同稳定键跨服务撞车时按服务名消歧（精确匹配）
@@ -77,12 +77,12 @@ pub(super) struct RunArgs {
     /// 请求体整体替换（UTF-8 文本文件全文，语义等同 --body；与 --body 互斥）
     #[arg(long, value_name = "PATH")]
     pub body_file: Option<String>,
-    /// 表单文本行覆写（同名替换用户数据 form 信封行；可多次；仅接口保存
-    /// body 为 form 家族信封时可用）
+    /// 表单文本行覆写（同名替换用户数据的表单行；可多次；仅接口请求体为
+    /// form-data 或 urlencoded 表单时可用）
     #[arg(long = "form", value_name = "K=V")]
     pub forms: Vec<String>,
-    /// 表单文件行覆写（值＝文件完整路径，文件名＝basename、mime 按扩展名
-    /// 推断；可多次；仅 form-data 信封可用）
+    /// 表单文件行覆写（值＝文件完整路径，文件名取路径末段、MIME 类型按扩展名
+    /// 推断；可多次；仅接口请求体为 form-data 表单时可用）
     #[arg(long = "form-file", value_name = "K=PATH")]
     pub form_files: Vec<String>,
 }

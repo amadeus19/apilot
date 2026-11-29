@@ -3,7 +3,7 @@ import * as React from "react"
 import { cn } from "cn"
 
 /**
- * 详情页居中限宽内容列（详情页拍板版式的身体容器）：mx-auto 居中＋
+ * 详情页居中限宽内容列：mx-auto 居中＋
  * max-w-3xl 限宽的纵向单列，分节卡之间 gap-5。个别消费面的形态差异
  * （如历史详情页的左对齐窄间距形态）经 className 覆盖。
  */

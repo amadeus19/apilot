@@ -4,7 +4,7 @@
 export const common = {
   // 复数机制锚点键（{ one?, other } 形态）：中文无复数变形，one 与 other 同值；
   // en 侧补 one 形态（类型上复数节点放宽为 one 可选，见 zh-CN.ts 的 DictShape）。
-  // Phase 1 无 UI 使用点，供复数分支运行时验证；列表多选场景 Phase 3 起接入。
+  // 当前无 UI 使用点，供复数分支运行时验证。
   nSelected: { one: '{count} 项已选中', other: '{count} 项已选中' },
   // 通用错误对话框（ErrorDialogHost）
   errorDialogTitle: '操作无法完成',

@@ -7,7 +7,7 @@ import { useTabsStore } from '@/stores/tabs.store'
  * - 左栏变量树的展开行集与选中行（受控数组形态供 TreePrimitive，会话内
  *   UI 态，不落库）；
  * - 接口级 BaseUrl 覆写表（tabId → 覆写值）：内存态、不落库，仅当前 Tab
- *   生效（spec 定案——单接口临时指向另一环境）；
+ *   生效（用途：单接口临时指向另一环境）；
  * - 会话级 BaseUrl 档（所有 Tab 生效、退出即清）：地址栏覆写控件的手动
  *   会话档通道，优先级低于 Tab 覆写（resolveBaseUrlOverride 单点）。
  *

@@ -104,7 +104,7 @@ describe('AppShell 布局', () => {
   it('标题栏应用图标点击：经 imperative 桥下发（不改 store 几何）', async () => {
     const user = userEvent.setup()
     render(<AppShell />, { wrapper: createQueryWrapper() })
-    await user.click(screen.getByRole('button', { name: '收展左栏面板' }))
+    await user.click(screen.getByRole('button', { name: '收起或展开左栏面板' }))
     expect(toggleLeftPanelGeometry).toHaveBeenCalledOnce()
   })
 

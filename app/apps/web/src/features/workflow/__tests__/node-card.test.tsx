@@ -521,7 +521,7 @@ describe('node-card：条件节点内联分支编辑面与执行摘要', () => {
     renderCard(conditionNode())
     expect(
       screen.getByText(
-        '可用 {{节点名.status}}（状态码）与 {{节点名.body}}（响应原文）引用可达上游的请求节点。',
+        '可用 {{节点名.status}}（状态码）与 {{节点名.body}}（响应原文）引用直接上游的请求节点。',
       ),
     ).toBeInTheDocument()
   })

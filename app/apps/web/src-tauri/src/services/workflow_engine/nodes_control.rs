@@ -619,7 +619,7 @@ mod tests {
 
     /// 上游引用条件图：Start → 登录请求 → 条件（表达式由调用方注入）→
     /// 两分支各一请求 → End。与 condition_chain_graph 的差别只在：不经过
-    /// 提取 / 存变量链，条件直接引用上游请求节点的输出桶（status / body
+    /// 提取链，条件直接引用上游请求节点的输出桶（status / body
     /// 裸键）。
     fn upstream_reference_condition_graph(expression: &str) -> WorkflowGraph {
         let login = request_node("login", "GET /healthz");
@@ -650,7 +650,7 @@ mod tests {
     }
 
     /// 端到端（对靶机）：条件表达式 `{{status}} == 200` 直接引用上游请求
-    /// 节点的输出桶，真实状态码命中分支（不经过提取 / 存变量链）。
+    /// 节点的输出桶，真实状态码命中分支（不经过提取链）。
     #[tokio::test]
     async fn condition_hits_branch_via_upstream_status_reference() {
         let fx = Fixture::new().await;

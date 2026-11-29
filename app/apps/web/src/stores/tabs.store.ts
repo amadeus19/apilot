@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { makeEndpointNodeId } from '@/lib/tree-identity'
 
 /**
- * 工作台标签页状态（Zustand 单 slice；`workspace` 词专归领域工作空间）。
+ * 工作台标签页状态（Zustand 单 slice；命名约定：workspace 一词专指领域概念的工作空间）。
  *
  * 纯 UI 会话状态：Tab 元数据（身份 / 类型 / 标题 / 顺序 / 预览标记）+
  * 激活指针，不存业务数据——草稿与树数据全走 TanStack Query。
@@ -16,7 +16,7 @@ import { makeEndpointNodeId } from '@/lib/tree-identity'
  * - 预览标记随会话落库，重启恢复保持。
  */
 
-/** Tab 类型：endpoint / workspaceSettings / historyDetail / draft / variables / workflow 实装 */
+/** Tab 类型：endpoint / workspaceSettings / historyDetail / draft / variables / workflow */
 export const TAB_KINDS = [
   'endpoint',
   'workspaceSettings',

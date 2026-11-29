@@ -38,7 +38,7 @@ export const SETTINGS_NAVS: SettingsNav[] = [
       'settings.parallelFetchConcurrencyLabel',
     ],
     keywords:
-      'general close behavior tray exit theme accent color appearance language locale 主题 强调色 外观 语言 界面 关闭 托盘 退出 通用',
+      'general close behavior tray exit theme accent color appearance language locale sync 主题 强调色 外观 语言 界面 关闭 托盘 退出 同步 通用',
   },
   {
     id: 'keybindings',

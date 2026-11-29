@@ -16,7 +16,7 @@ import * as net from 'node:net'
  * afterAll 还原测试前原值，真实用户偏好零残留。响应源＝测试内 node:http
  * 随机端口 fixture 服务，与 sync / workflow spec 的 fixture 均无关。
  *
- * 文案口径：与既有 spec 一致按 system locale＝中文断言（「悬浮」）。
+ * 文案口径：与既有 spec 一致按 system locale＝中文断言（「快照窗」）。
  */
 
 const E2E_WORKSPACE = 'E2E 快照空间'
@@ -233,7 +233,7 @@ test.describe('响应快照窗 E2E（多窗口全链）', () => {
     await new Promise<void>((resolve) => fixtureServer?.close(() => resolve()))
   })
 
-  test('场景一：发送后悬浮定格——快照窗作为新 target 出现，内容＝当前响应 Pretty 文本', async ({
+  test('场景一：发送后定格——快照窗作为新 target 出现，内容＝当前响应 Pretty 文本', async ({
     appPage,
   }) => {
     const page = appPage
@@ -244,8 +244,8 @@ test.describe('响应快照窗 E2E（多窗口全链）', () => {
     await tabByTitle(page, E2E_ENDPOINT_ONE).click()
     await sendAndAwaitBody(page, MARK_ONE)
 
-    // Body 工具栏「悬浮」→ 建窗（CDP 多出一个 page target，按页面内容识别）
-    await page.getByRole('button', { name: '悬浮', exact: true }).click()
+    // Body 工具栏「快照窗」→ 建窗（CDP 多出一个 page target，按页面内容识别）
+    await page.getByRole('button', { name: '快照窗', exact: true }).click()
     await expect.poll(findSnapshotPage, { timeout: 15_000 }).not.toBeNull()
     snapshotPage = await findSnapshotPage()
     const snap = snapshotPage!
@@ -317,8 +317,8 @@ test.describe('响应快照窗 E2E（多窗口全链）', () => {
 
   test('场景五：主窗隐藏到托盘——快照窗保持显示且可独立交互', async ({ appPage }) => {
     const page = appPage
-    // 场景四已关快照窗：重新悬浮建窗（顺带覆盖关闭后重建路径）
-    await page.getByRole('button', { name: '悬浮', exact: true }).click()
+    // 场景四已关快照窗：重新打开建窗（顺带覆盖关闭后重建路径）
+    await page.getByRole('button', { name: '快照窗', exact: true }).click()
     await expect.poll(findSnapshotPage, { timeout: 15_000 }).not.toBeNull()
     const snap = (await findSnapshotPage())!
 

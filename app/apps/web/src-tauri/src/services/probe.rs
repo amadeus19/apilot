@@ -435,8 +435,7 @@ mod tests {
     }
 
     /// 相对文档地址＋工作空间 BaseUrl：探测与同步拉取必须同一地址口径
-    /// （相对地址按 BaseUrl 解析后可探）——此前探测直用原串发请求，同址
-    /// 导入能接入而探测误报「不可达」。
+    /// （相对地址按 BaseUrl 解析后可探，否则请求无从构成、保持「未知」）。
     #[tokio::test]
     async fn relative_doc_url_resolves_against_workspace_base_url() {
         let pool = memory_pool().await;

@@ -76,7 +76,7 @@ describe('抽屉行渲染（手工 / 同步两形态）', () => {
     expect(screen.getByRole('radiogroup', { name: '请求超时' })).toBeInTheDocument()
     expect(screen.getByLabelText('分类')).toBeDisabled()
     expect(screen.getByLabelText('标题')).toBeDisabled()
-    expect(screen.getByLabelText('标题')).toHaveAttribute('title', '标题与分组随同步文档更新')
+    expect(screen.getByLabelText('标题')).toHaveAttribute('title', '标题与分类随同步文档更新')
   })
 })
 

@@ -121,7 +121,7 @@ describe('环境快捷切换（地址栏环境块）', () => {
     }
     render(<EnvQuickSwitchControl workspaceId="w1" />, { wrapper: createQueryWrapper() })
     fireEvent.click(await screen.findByTestId('env-quick-switch-trigger'))
-    expect(await screen.findByText('暂无本空间分类')).toBeInTheDocument()
+    expect(await screen.findByText('当前工作空间暂无分类')).toBeInTheDocument()
     expect(screen.queryByTestId('env-quick-switch-deactivate')).not.toBeInTheDocument()
   })
 
@@ -138,12 +138,12 @@ describe('环境快捷切换（地址栏环境块）', () => {
     expect(options[2]).toHaveAttribute('aria-selected', 'false')
   })
 
-  it('加载中渲染骨架占位，不闪「暂无本空间分类」假空态', async () => {
+  it('加载中渲染骨架占位，不闪「当前工作空间暂无分类」假空态', async () => {
     invokeMock.mockImplementation(() => new Promise(() => {})) // 分类清单永挂起
     render(<EnvQuickSwitchControl workspaceId="w1" />, { wrapper: createQueryWrapper() })
     fireEvent.click(screen.getByTestId('env-quick-switch-trigger'))
     expect(await screen.findByTestId('env-quick-switch-skeleton')).toBeInTheDocument()
-    expect(screen.queryByText('暂无本空间分类')).not.toBeInTheDocument()
+    expect(screen.queryByText('当前工作空间暂无分类')).not.toBeInTheDocument()
     expect(screen.queryByTestId('env-quick-switch-deactivate')).not.toBeInTheDocument()
   })
 })

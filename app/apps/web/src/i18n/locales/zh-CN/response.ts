@@ -28,8 +28,8 @@ export const response = {
   backToPreview: '回到预览',
   sizeLimited: '全量查看受大小限制',
   toggleWrap: '自动换行',
-  // 悬浮快照小窗（Body 工具栏触发，独立窗口定格当前响应）
-  snapshotButton: '悬浮',
+  // 快照窗（Body 工具栏触发，独立窗口定格当前响应）
+  snapshotButton: '快照窗',
   snapshotButtonHint: '在新窗口中定格当前响应',
   snapshotAlwaysOnTop: '置顶',
   snapshotEmpty: '快照窗暂无响应内容',
@@ -90,7 +90,7 @@ export const response = {
   docClose: '关闭文档抽屉',
   docLoading: '文档加载中…',
   docLoadFailed: '文档加载失败，请重试',
-  docEmpty: '暂无文档数据，随首次同步应用生成',
+  docEmpty: '暂无文档数据，首次同步确认后生成',
   docNoDescription: '暂无描述',
   docSummarySection: '摘要',
   docParamsSection: '参数',
@@ -104,10 +104,10 @@ export const response = {
   docBodyExample: '请求体示例',
   docNoRequestBody: '无请求体',
   docResponsesSection: '响应',
-  docResponseTrack: '呈现轨道',
+  docResponseTrack: '呈现方式',
   docTrackSample: '示例',
   docTrackStructure: '结构',
-  docSourceDefined: '定义侧 example',
+  docSourceDefined: '来自文档定义',
   docSourceGenerated: '由 schema 生成',
   docResponseNoBody: '无响应体',
 } as const

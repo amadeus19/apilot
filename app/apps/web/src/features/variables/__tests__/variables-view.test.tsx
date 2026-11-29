@@ -304,7 +304,7 @@ describe('左栏变量视图：右键菜单', () => {
     expect(tabs[0]).toMatchObject({ id: 'variables:vc1', kind: 'variables' })
   })
 
-  it('变量行菜单「复制变量」＝复制 {{键}} 引用到剪贴板（配合 Ctrl+V）', async () => {
+  it('变量行菜单「复制变量引用」＝复制 {{键}} 引用到剪贴板（配合 Ctrl+V）', async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -316,7 +316,7 @@ describe('左栏变量视图：右键菜单', () => {
     })
     fireEvent.contextMenu((await screen.findAllByTestId('variables-item-row'))[0]!)
     // 复制的值落剪贴板，菜单项不再附带 {{键}} 提示
-    const copyItem = await screen.findByRole('menuitem', { name: '复制变量' })
+    const copyItem = await screen.findByRole('menuitem', { name: '复制变量引用' })
     expect(copyItem).not.toHaveTextContent('{{host}}')
     fireEvent.click(copyItem)
     await waitFor(() => {

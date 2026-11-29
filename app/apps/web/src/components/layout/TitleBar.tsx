@@ -161,7 +161,7 @@ export function TitleBar() {
           <TooltipContent>{t('shell.panelToggle')}</TooltipContent>
         </Tooltip>
 
-        {/* 工作空间切换器（只列、只切换；管理视图归 Phase 5） */}
+        {/* 工作空间切换器（只列、只切换） */}
         <WorkspaceSwitcher />
       </div>
 

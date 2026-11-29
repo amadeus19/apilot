@@ -68,13 +68,13 @@ describe('TitleBar', () => {
   it('悬浮替换的收展钮：点击经 imperative 桥下发（几何事实源在分栏库）', async () => {
     const user = userEvent.setup()
     render(<TitleBar />, { wrapper: createQueryWrapper() })
-    await user.click(screen.getByRole('button', { name: '收展左栏面板' }))
+    await user.click(screen.getByRole('button', { name: '收起或展开左栏面板' }))
     expect(toggleLeftPanelGeometry).toHaveBeenCalledOnce()
   })
 
   it('收展钮按下态与收起对齐：收起时 aria-pressed=true（非默认态提示），展开常态不亮', () => {
     render(<TitleBar />, { wrapper: createQueryWrapper() })
-    const toggle = screen.getByRole('button', { name: '收展左栏面板' })
+    const toggle = screen.getByRole('button', { name: '收起或展开左栏面板' })
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
     act(() => {
       useAppStore.setState({ leftPanelVisible: false })

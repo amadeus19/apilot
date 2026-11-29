@@ -42,7 +42,7 @@ struct Cli {
     /// 以 JSON 输出（默认 Human；命令前后位置均可）
     #[arg(short = 'j', long = "json", global = true)]
     json: bool,
-    /// 放行敏感值明文输出（命令前后位置均可）
+    /// 放行敏感值明文输出（缺省掩码；命令前后位置均可；对 workflow run 无效）
     #[arg(long = "show-secrets", global = true)]
     show_secrets: bool,
     /// 指定目标工作空间（名称或 id 精确匹配；命令前后位置均可），缺省＝当前工作空间
@@ -54,11 +54,11 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// 当前工作空间概要
+    /// 工作空间概要与清单
     Project(project::ProjectCommand),
     /// 接口读取与执行命令组
     Api(api::ApiCommand),
-    /// 工作流读取 / 校验 / 执行命令组
+    /// 工作流读取 / 保存 / 校验 / 执行命令组
     Workflow(workflow::WorkflowCommand),
     /// 工作流执行状态查询命令组
     Run(run::RunCommand),

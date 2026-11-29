@@ -1,44 +1,43 @@
 /**
- * API tree view (consumed by features/api-tree).
- * 与 zh-CN 侧成对文件同步维护。
+ * 接口树视图域（features/api-tree 消费）。
  */
 export const apiTree = {
-  // Tree rows
+  // 树行
   pinnedGroup: 'Pinned',
   manualEndpoint: 'Manual endpoint',
   docService: 'Document URL configured (sync enabled)',
-  // Service reachability probe (tree badge; reachable shows briefly then exits,
-  // re-probe via the counts-row refresh-all button)
+  // 服务可达性探测四态（树行徽标；可达短暂展示后自动退场，
+  // 重探入口＝计数行全量刷新按钮）
   probeReachable: 'Service reachable',
   probeUnreachable: 'Service unreachable',
   probeUnknown: 'Reachability unknown',
   probeProbing: 'Probing…',
-  // Badge short labels (prototype form; tooltip keeps the full keys above)
+  // 徽标可见短词（原型形态；悬浮提示仍用上方全文键）
   probeTagReachable: 'Up',
   probeTagUnreachable: 'Down',
   probeTagUnknown: 'Unknown',
   probeTagProbing: 'Probing',
-  // Sync badge (small label by endpoint name; written on apply, cleared on next sync)
+  // 同步徽标（接口名称旁小徽标；应用同步时写入，下次同步时清除）
   syncBadgeNew: 'New',
   syncBadgeChanged: 'Changed',
   syncBadgeNewHint: 'Endpoint added in the last sync; badge clears on the next sync',
-  syncBadgeChangedHint: 'Endpoint updated in the last sync; badge clears on the next sync',
+  syncBadgeChangedHint: 'Endpoint changed in the last sync; badge clears on the next sync',
   countLine: '{services} services · {endpoints} endpoints',
-  // Expand / collapse all (trailing action of the left-panel search row)
+  // 一键展开 / 收起（左栏搜索行尾部动作）
   expandAll: 'Expand all',
   collapseAll: 'Collapse all',
-  // Search without results
+  // 搜索无结果
   searchNoResults: 'No matching endpoints',
   searchNoResultsHint: 'Try another keyword, or clear the search to restore the full tree.',
   searchClear: 'Clear search',
-  // Context-menu actions (action labels carry no trailing ellipsis, per copy conventions)
+  // 菜单动作（动作文案不带「…」）
   open: 'Open',
   newService: 'New service',
   newEndpoint: 'New endpoint',
   newCategory: 'New category',
   syncService: 'Sync this service',
-  /** Trailing reason badge shown when 'Sync this service' is disabled */
-  syncServiceNoDoc: 'No doc URL',
+  /** 「同步此服务」置灰时的行尾原因徽标 */
+  syncServiceNoDoc: 'No document URL',
   probeRefreshAll: 'Refresh reachability',
   edit: 'Edit',
   rename: 'Rename',
@@ -47,24 +46,24 @@ export const apiTree = {
   moveUp: 'Move up',
   moveDown: 'Move down',
   delete: 'Delete',
-  // Service form (new / edit share one dialog)
+  // 服务表单（新建 / 编辑共用一个对话框）
   serviceFormNewTitle: 'New service',
   serviceFormEditTitle: 'Edit service',
   serviceNameLabel: 'Service name',
   serviceDocUrlLabel: 'Document URL (optional)',
   serviceDocUrlPlaceholder: 'https://example.com/openapi.json',
-  // Category form
+  // 分类表单
   categoryFormNewTitle: 'New category',
   categoryFormRenameTitle: 'Rename category',
   categoryNameLabel: 'Category name',
-  // Endpoint form
+  // 接口表单
   endpointFormNewTitle: 'New endpoint',
   endpointFormRenameTitle: 'Rename endpoint',
   endpointMethodLabel: 'Method',
   endpointPathLabel: 'Path template',
   endpointPathPlaceholder: '/users/{id}',
   endpointTitleLabel: 'Endpoint title',
-  // Delete confirmations (cascade scope spelled out)
+  // 删除确认（级联范围明示）
   deleteEndpointTitle: 'Delete endpoint',
   deleteEndpointDescription:
     'This permanently deletes "{title}" along with its user data (body, params, headers) and pinned state. This cannot be undone.',
@@ -78,7 +77,7 @@ export const apiTree = {
   confirmDelete: 'Delete',
   cancel: 'Cancel',
   save: 'Save',
-  // Tree load failure (retry action)
+  // 树加载失败（重试动作）
   loadFailedTitle: 'Failed to load the API tree',
   loadFailedRetry: 'Retry',
 } as const

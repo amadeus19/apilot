@@ -2,7 +2,7 @@
  * 接口 Tab 编辑器（features/workbench 消费）。
  */
 export const editor = {
-  // 字间空格是文案定案（两字按钮的排布形态），可访问名随实际文案
+  // 字间空格是两字按钮的排布形态，可访问名随实际文案
   send: '发 送',
   // sending 态按钮文案（点击＝取消在途请求）
   sendCancel: '取消',
@@ -71,7 +71,7 @@ export const editor = {
   entityTitleLabel: '标题',
   entityCategoryLabel: '分类',
   // 同步接口的标题 / 分组置灰提示（悬浮解释禁用原因）
-  entityLockedHint: '标题与分组随同步文档更新',
+  entityLockedHint: '标题与分类随同步文档更新',
   categoryNone: '未分类',
   // 接口级超时覆写（user_data 域，抽屉「超时」行）：null 继承全局 / 0 不限制 / >0 秒
   timeoutLabel: '请求超时',
@@ -100,7 +100,7 @@ export const editor = {
   // 路径模板形状非法的行内提示（与路径框错误描边同反馈面；合法形态含
   // 相对路径与绝对 URL 两种，占位符 {name} 属模板语法）
   pathInvalidHint:
-    '路径需以 / 开头，或为 http(s):// 开头的完整地址（支持 {占位}），不能包含空格或 ?',
+    '路径需以 / 开头，或为 http(s):// 开头的完整地址（支持 {name} 占位符），不能包含空格或 ?',
   // cURL 互操作（复制出口＝工具行按钮；导入入口＝⋯菜单＋粘贴对话框）
   copyAsCurl: '复制为 cURL',
   curlImportMenu: '从 cURL 导入',

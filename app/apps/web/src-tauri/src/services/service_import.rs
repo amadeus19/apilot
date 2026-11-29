@@ -13,7 +13,7 @@
 //! `"urls": [{url, name}]` 分组数组、`"configUrl": "..."` 独立配置页
 //! （二次拉取 JSON）、顶格 `"url"` + `"name"` 单分组；其余（手写
 //! swagger-ui dist、非引号 JS 字面量）显式拒绝（IMPORT_PAGE_UNRECOGNIZED），
-//! 宁可拒绝不猜错。导入只建服务记录，接口入树归同步域后续交付。
+//! 宁可拒绝不猜错。导入只建服务记录；接口入树与可用性校验归同步域拉取链路。
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -116,9 +116,9 @@ pub async fn discover(
     Ok(ImportDiscoverDto { entry_url, groups })
 }
 
-/// Swashbuckle 配置解析（三形态收窄）：`"urls"` 分组数组 → `"configUrl"`
-/// 独立配置页（二次拉取 JSON 解析其 urls）→ 顶格 `"url"`（+ 可选 `"name"`）
-/// 单分组；三者皆无＝未识别，显式拒绝（宁可拒绝不猜错）。
+/// Swashbuckle 配置解析：按 `parse_swashbuckle_index` 三形态收窄判定；
+/// configUrl 形态二次拉取配置页 JSON 并解析其 urls；未识别显式拒绝
+/// （宁可拒绝不猜错）。
 async fn resolve_swashbuckle_config(
     page: &str,
     page_url: &str,
@@ -679,7 +679,7 @@ mod tests {
 
     /// OpenAPI 文档直链（含 servers 数组）：文档直读前置后单分组导入且
     /// 文档地址＝入口地址本身——servers.url 不被「顶格 url 单分组」分支
-    /// 误吞（曾据此把服务器根地址当文档地址落库，同步拉取必然打偏）。
+    /// 误吞。
     #[tokio::test]
     async fn discover_openapi_document_direct_read_ignores_servers_url() {
         let pool = memory_pool().await;

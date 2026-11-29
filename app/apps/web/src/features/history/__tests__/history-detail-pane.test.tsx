@@ -77,7 +77,7 @@ describe('历史详情：只读全量留痕', () => {
     const status = screen.getByTestId('history-detail-status')
     expect(status).toHaveTextContent('200')
     expect(status.className).toContain('text-success')
-    expect(screen.getByText('成功')).toBeInTheDocument()
+    expect(screen.getByText('已通过')).toBeInTheDocument()
     expect(screen.getByText('run-1')).toBeInTheDocument()
 
     // 元信息行：耗时 / 时间 / 来源收拢一行（方法与 URL 只在「已发送请求」呈现）

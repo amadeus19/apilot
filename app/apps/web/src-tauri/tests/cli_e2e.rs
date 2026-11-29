@@ -2012,7 +2012,7 @@ async fn workspace_flag_missing_reports_invalid_argument_without_leakage() {
 async fn project_list_json_items_and_current_marker() {
     let dir = seeded_two_workspace_dir("project-list").await;
 
-    // JSON：两空间按排序序，形状与定案一致；条目键集不含 auth
+    // JSON：两空间按排序序；条目键集不含 auth
     let out = run_cli(&["project", "list", "--json"], &dir);
     assert_eq!(exit_code(&out), 0);
     let value = assert_stdout_is_json_or_empty(&out).expect("应有 JSON 输出");

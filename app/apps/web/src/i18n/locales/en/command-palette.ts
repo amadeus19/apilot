@@ -1,5 +1,5 @@
 /**
- * Command palette (consumed by features/commands: group headings, dynamic section, command names).
+ * 命令面板（features/commands 消费：分组头、动态段与命令名）。
  */
 export const commandPalette = {
   groupWorkbench: 'Workbench',
@@ -33,6 +33,6 @@ export const commandPalette = {
   cmdUndoWorkflow: 'Undo workflow edit',
   cmdRedoWorkflow: 'Redo workflow edit',
   cmdCopyWorkflowSelection: 'Copy selected canvas nodes',
-  cmdPasteWorkflowSelection: 'Paste canvas clipboard',
+  cmdPasteWorkflowSelection: 'Paste copied nodes',
   cmdRenameWorkflowNode: 'Rename selected node',
 } as const

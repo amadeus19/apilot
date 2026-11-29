@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import { DetailBanner } from "../display/detail-banner"
 
-/** 基础渲染：插槽落位与骨架类名锚点（详情页拍板版式的结构不回归） */
+/** 基础渲染：插槽落位与骨架类名锚点（详情页版式的结构不回归） */
 describe("DetailBanner", () => {
   it("各插槽落位：图标块＋字符串标题渲染 h1＋徽章位＋meta 行＋右侧动作区", () => {
     render(

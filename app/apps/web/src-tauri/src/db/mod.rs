@@ -1,7 +1,7 @@
 //! SQLite 连接池、启动完整性校验与嵌入式迁移。
 //!
 //! 连接参数定值：journal_mode=WAL、busy_timeout=5000、foreign_keys=ON、
-//! max_connections=1（Phase 1 仅 settings 读写，串行即可，后续阶段按读写压力重估）。
+//! max_connections=1（单用户桌面应用串行足够）。
 
 //! 迁移 SQL 位于本 crate 根 `migrations/` 目录，经 `sqlx::migrate!` 编译期嵌入。
 

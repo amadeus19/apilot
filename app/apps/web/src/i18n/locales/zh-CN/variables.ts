@@ -12,7 +12,7 @@ export const variables = {
     deactivate: '取消激活',
     rename: '重命名',
     delete: '删除',
-    copyVariable: '复制变量',
+    copyVariable: '复制变量引用',
     moveUp: '上移',
     moveDown: '下移',
     loadFailedTitle: '变量分类加载失败',
@@ -78,7 +78,7 @@ export const variables = {
     undoDelete: '撤销',
     editKey: '编辑变量名 {key}',
     emptyVariables: '暂无变量',
-    emptyVariablesHint: '点击「新增变量」建立键值对，激活分类后整组生效',
+    emptyVariablesHint: '点击「新增变量」建立键值对；激活分类的变量整组生效，全局分类的变量恒生效',
     // Secret 值列：默认掩码、眼睛临时明文、复制直接明文
     showSecret: '显示明文',
     hideSecret: '隐藏明文',
@@ -165,9 +165,9 @@ export const variables = {
   quickSwitch: {
     title: '环境',
     triggerLabel: '切换激活环境',
-    triggerActiveLabel: '当前环境 {name}，点按切换',
+    triggerActiveLabel: '当前环境 {name}，点击切换',
     noActive: '未激活',
-    empty: '暂无本空间分类',
+    empty: '当前工作空间暂无分类',
     deactivateAll: '全部不激活',
   },
   // `{{` 变量联想下拉（编辑面输入 `{{` 触发；值预览 Secret 恒掩码）

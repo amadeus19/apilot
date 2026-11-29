@@ -58,8 +58,8 @@ pub(super) enum WorkflowSub {
         /// 工作流 id（`workflow list` 输出的 id）
         #[arg(value_name = "ID")]
         id: String,
-        /// 工作流图 JSON 文件（UTF-8，不限后缀；整图对象或 `workflow get`
-        /// 完整输出均可）
+        /// 工作流图 JSON 文件（UTF-8，不限后缀；整图对象、`workflow get` 完整输出
+        /// 或其 `data` 对象均可）
         #[arg(long, value_name = "PATH")]
         file: String,
     },
@@ -69,7 +69,7 @@ pub(super) enum WorkflowSub {
         #[arg(value_name = "ID")]
         id: String,
     },
-    /// 执行工作流并阻塞至终态（passed=exit 0；failed / cancelled=非 0）
+    /// 执行工作流并阻塞至终态（提取节点可写回变量；passed=exit 0；failed / cancelled=非 0）
     Run {
         /// 工作流 id（`workflow list` 输出的 id）
         #[arg(value_name = "ID")]
@@ -350,7 +350,7 @@ async fn scoped_row(ctx: &AppContext, ws: Option<&str>, id: &str) -> Result<Work
     workflow::get_in_workspace(&ctx.db.pool, id, &workspace.id).await
 }
 
-/// get 输出的图准备：`--show-secrets` 放行明文（原样），缺省走 domain
+/// get / save 输出的图准备：`--show-secrets` 放行明文（原样），缺省走 domain
 /// 读时脱敏投影（掩码判定与 redact 契约同源单点）。
 fn output_graph(graph: &WorkflowGraph, show_secrets: bool) -> WorkflowGraph {
     if show_secrets {

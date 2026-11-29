@@ -1,8 +1,7 @@
 /**
- * AppError stable code → localized copy. {var} placeholders come from Rust
- * details interpolation; kept mechanically aligned with the codes registry in
- * Rust error.rs (error-codes.test.ts reads the registry and verifies both
- * languages cover every code).
+ * AppError 稳定 code → 本地化文案（en）。
+ * {var} 占位符取自 Rust details 插值；与 Rust error.rs 的 codes 登记区机械对账
+ * （error-codes.test.ts 直读登记区校验两语言键齐全）。
  */
 export const errors = {
   SETTINGS_UNKNOWN_KEY: 'Unknown setting key',
@@ -61,14 +60,14 @@ export const errors = {
   VARIABLE_NOT_FOUND: 'The variable does not exist. It may have been deleted',
   VARIABLE_KEY_DUPLICATE: 'A variable with the same key already exists in this category',
   VARIABLE_CATEGORY_NOT_ACTIVATABLE: 'The global category cannot be activated',
-  BASE_URL_CANDIDATE_DUPLICATE: 'This URL is already in the candidate list',
-  BASE_URL_CANDIDATE_NOT_FOUND: 'The URL candidate does not exist. It may have been deleted',
+  BASE_URL_CANDIDATE_DUPLICATE: 'This URL is already in the BaseUrl candidates',
+  BASE_URL_CANDIDATE_NOT_FOUND: 'The BaseUrl candidate does not exist. It may have been deleted',
   IMPORT_FETCH_FAILED: 'Failed to fetch the entry page; check the address and network connectivity',
   IMPORT_PAGE_UNRECOGNIZED:
     'Unrecognized entry page: no swagger document reference found; create the service manually and use sync fetch instead',
   SYNC_SERVICE_UNREACHABLE: 'Service unreachable; check the network and document URL',
   SYNC_BAD_SWAGGER:
-    'The doc URL did not return an OpenAPI/Swagger JSON document (an HTML page, perhaps); check that it points to the document itself',
+    'The document URL did not return an OpenAPI/Swagger JSON document (an HTML page, perhaps); check that it points to the document itself',
   SYNC_NO_SNAPSHOT: 'The service has no sync snapshot yet; run a sync fetch first',
   BACKUP_EXPORT_WRITE_FAILED: 'Failed to export the backup; writing to the target path failed',
   BACKUP_INVALID_ZIP: 'The selected file is not a valid backup archive',
