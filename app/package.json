@@ -11,10 +11,11 @@
     "typecheck": "turbo typecheck",
     "test": "turbo test",
     "check:rust": "cargo check --workspace",
+    "check:comments": "node scripts/check-comment-history.mjs --all",
     "test:rust": "cargo test --workspace",
     "tauri": "pnpm --filter web exec tauri",
     "demo:server": "cargo run -p demo-server",
-    "gate": "turbo build typecheck lint test && pnpm format:check && pnpm check:rust && pnpm test:rust",
+    "gate": "turbo build typecheck lint test && pnpm format:check && node scripts/check-comment-history.mjs --self-test && pnpm check:comments && pnpm check:rust && pnpm test:rust",
     "prepare": "node scripts/install-hooks.mjs",
     "coverage": "turbo coverage"
   },

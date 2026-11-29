@@ -10,6 +10,8 @@
 #   存在未暂存改动的文件跳过格式化——重写会把未暂存内容一并带进本次提交；
 # - lint 检查：按包跑 oxlint，出现 error（any / 渲染期 ref / effect 内 setState 等）拒绝提交；
 #   warning 放行（如 only-export-components）；
+# - 注释历史检查：暂存新增注释行命中交付历史特征即拒绝提交（与 pnpm gate 的
+#   check:comments 同一脚本，--staged 口径只查本次新增）；
 # - 工具缺失（未执行 pnpm install）或处于合并提交时跳过，不因环境问题阻断提交；
 # - 旁路：git commit --no-verify。
 #
@@ -28,6 +30,16 @@ if [ -n "$CLI_RS" ]; then
     echo "[pre-commit] CLI 隔离断言未通过。"
     exit 1
   fi
+fi
+
+# —— 0.25 注释历史检查：暂存新增注释行命中交付历史特征即拒绝 ——
+if command -v node >/dev/null 2>&1; then
+  if ! node "$ROOT/app/scripts/check-comment-history.mjs" --staged; then
+    echo "[pre-commit] 注释历史检查未通过。"
+    exit 1
+  fi
+else
+  echo "[pre-commit] 未找到 node，跳过注释历史检查。"
 fi
 
 # —— 0.5 行尾统一：暂存文本文件工作区为 CRLF 时归一为 LF ——
