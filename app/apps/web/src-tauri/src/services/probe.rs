@@ -231,9 +231,9 @@ impl ProbeService {
     /// 回流（`probe://status` 事件，不等下一轮刷新）。纯手工容器
     /// （doc_url 为空）无从探起，静默跳过——状态保持「未知」。
     ///
-    /// 经 TaskRegistry 登记（键 `probe:refresh:<service_id>`）：同键在途
-    /// 时再触发被拒绝（无害——在途任务的探测即将回流状态，与
-    /// `probe:refresh_all` 同形态）；已完成的同键残留先解除再登记（任务体
+    /// 经 TaskRegistry 原子占用（键 `probe:refresh:<service_id>`）：同键
+    /// 在途时再触发被拒绝（无害——在途任务的探测即将回流状态，与
+    /// `probe:refresh_all` 同形态）；已完成的同键残留直接覆盖（任务体
     /// 由下一次同键或 `cleanup_finished` 回收）。取消链由 registry 生命
     /// 周期接管（shutdown 序列 cancel_all → wait_all 对探测完整覆盖），
     /// 不自建无人取消的裸 token。
@@ -247,13 +247,9 @@ impl ProbeService {
         let pool = pool.clone();
         let service_id = service_id.to_owned();
         let key = crate::tasks::probe_refresh_task_key(&service_id);
-        // 上一次同键重探已完成：残留条目先解除（remove 仅用于已结束条目
-        // 的清理纪律）；仍在途则下方 spawn 被拒——重探是尽力事实，无害
-        if !registry.is_running(&key) {
-            registry.remove(&key);
-        }
-        // 登记失败只可能因同键在途或 shutdown 已启动，两者皆无害
-        let _ = registry.spawn(&key, |token| async move {
+        // 原子占用：同键在途或 shutdown 已启动时登记被拒，保留既有吞错
+        // 语义（重探是尽力事实），debug 日志留排查线索
+        if let Err(err) = registry.spawn_or_replace(&key, |token| async move {
             let Ok(Some(service)) = service_repo::get(&pool, &service_id).await else {
                 return;
             };
@@ -261,7 +257,9 @@ impl ProbeService {
                 return;
             }
             let _ = this.probe_one(&pool, &service, &token).await;
-        });
+        }) {
+            tracing::debug!(key = %key, code = %err.code, "probe refresh spawn rejected");
+        }
     }
 
     /// 批量探测（启动后台轮 / 手动全量刷新）：有界并发，单服务失败不阻断

@@ -13,10 +13,13 @@
 //! 3. 参数与请求体静默对齐：params 行对齐文档参数集（补缺删多、已填值
 //!    不动），body 按定义侧请求体分流对齐——JSON 家族对齐文档 JSON 骨架
 //!    （补缺键、删骨架外键），form-data 接口（multipart 媒型声明或
-//!    Swagger 2.0 formData 参数）铺 form-data 信封与 key 行（补缺删多，
-//!    已有值永不被覆盖；Swagger 2.0 formData 参数从 params 列归位 body
-//!    行，params 已填值随行迁移不丢）——对齐不进 diff 三组、不打徽标
-//!    （变更判定只归快照比对）；**这是同步对用户数据表的唯一写入路径**；
+//!    Swagger 2.0 formData 参数配 multipart consumes / 双声明）铺 form-data
+//!    信封与 key 行，urlencoded 接口（urlencoded 媒型声明，含 Swagger 2.0
+//!    formData 参数配 urlencoded consumes）铺 urlencoded 信封（补缺删多，
+//!    已有值永不被覆盖、存量信封 kind 原样保留；Swagger 2.0 formData 参数
+//!    从 params 列归位 body 行，params 已填值随行迁移不丢）——对齐不进
+//!    diff 三组、不打徽标（变更判定只归快照比对）；**这是同步对用户数据表
+//!    的唯一写入路径**；
 //! 4. 快照转正（仅全量应用＝无勾选集，或勾选集覆盖全部变更动作）：待
 //!    应用拉取滚动写入新代并清除暂存——与本事务同提交；部分应用不转正
 //!    （未勾选行的变更保持待应用，下次同步仍在清单）。
@@ -40,6 +43,7 @@ use crate::domain::user_data::UserDataInput;
 use crate::domain::user_data_codec::{
     BodyEnvelopeKind, empty_object_as_empty_rows, parse_body_envelope, parse_kv_rows,
     scaffold_kv_row, serialize_kv_rows, write_form_data_envelope, write_json_envelope,
+    write_urlencoded_envelope,
 };
 use crate::error::AppError;
 use crate::infrastructure::{category_repo, snapshot_repo, user_data_repo};
@@ -199,11 +203,13 @@ pub async fn apply(
     //    参数按位置分流——header 参数对齐 headers 列，其余（query / path /
     //    cookie）对齐用户数据 params 行（补缺＝空值行、删多、已填值/启停/
     //    标注不动）；body 按定义侧请求体分流——form-data 接口（multipart
-    //    媒型声明或 Swagger 2.0 formData 参数）铺 form-data 信封与 key 行
-    //    （formData 参数退出 params 列归位 body 行，params 已填值随行迁移），
-    //    JSON 家族与文档 JSON 骨架对齐（补缺键、删骨架外键、已有值永不被
-    //    覆盖——装配层护栏）。对齐不进 diff 三组、不打徽标——变更判定只归
-    //    快照比对；这是同步对用户数据表的唯一写入路径。
+    //    媒型声明或 Swagger 2.0 formData 参数配 multipart consumes / 双声明）
+    //    铺 form-data 信封与 key 行、urlencoded 接口（urlencoded 媒型声明）
+    //    铺 urlencoded 信封（formData 参数退出 params 列归位 body 行，params
+    //    已填值随行迁移，存量信封 kind 原样保留），JSON 家族与文档 JSON 骨架
+    //    对齐（补缺键、删骨架外键、已有值永不被覆盖——装配层护栏）。对齐不
+    //    进 diff 三组、不打徽标——变更判定只归快照比对；这是同步对用户数据
+    //    表的唯一写入路径。
     for action in &plan.actions {
         let Some(op) = &action.op else {
             continue;
@@ -222,13 +228,33 @@ pub async fn apply(
                     parse_body_envelope(text)
                         .is_some_and(|envelope| envelope.kind == BodyEnvelopeKind::FormData)
                 });
-        // 三路分流：form 激活时 formData 参数退出 params 对齐集（归位 body
-        // 行，行定义由 align_form_body_value 从 op 取），其余按 header /
-        // 行参数拆分——headers 列对齐、params 列对齐
+        // urlencoded 铺行的激活门槛：定义声明 urlencoded 请求体，且用户 body
+        // 可承接（无 body 列、urlencoded 信封，或存量 form-data 信封——
+        // urlencoded 判型前铺行的形态，对齐保留原 kind 不改写）。其余形态
+        // （none / 文本系 / legacy）＝用户有意选择，整列不触碰，formData
+        // 参数维持铺 params
+        let urlencoded_active = is_urlencoded_operation(op)
+            && existing_row
+                .as_ref()
+                .and_then(|d| d.body.as_deref())
+                .map_or(true, |text| {
+                    parse_body_envelope(text).is_some_and(|envelope| {
+                        matches!(
+                            envelope.kind,
+                            BodyEnvelopeKind::FormUrlEncoded | BodyEnvelopeKind::FormData
+                        )
+                    })
+                });
+        // 三路分流：form / urlencoded 激活时 formData 参数退出 params 对齐集
+        // （归位 body 行，行定义由 align_form_body_value 从 op 取），其余按
+        // header / 行参数拆分——headers 列对齐、params 列对齐
         let rest: Vec<&UnifiedParameter> = op
             .parameters
             .iter()
-            .filter(|p| !(form_active && p.location == UnifiedParamLocation::FormData))
+            .filter(|p| {
+                !((form_active || urlencoded_active)
+                    && p.location == UnifiedParamLocation::FormData)
+            })
             .collect();
         let (row_params, header_params): (Vec<&UnifiedParameter>, Vec<&UnifiedParameter>) = rest
             .into_iter()
@@ -255,6 +281,17 @@ pub async fn apply(
                     .map(|d| d.params.as_str())
                     .unwrap_or("[]"),
                 op,
+                BodyEnvelopeKind::FormData,
+            )
+        } else if urlencoded_active {
+            align_form_body_value(
+                existing_row.as_ref().and_then(|d| d.body.as_deref()),
+                existing_row
+                    .as_ref()
+                    .map(|d| d.params.as_str())
+                    .unwrap_or("[]"),
+                op,
+                BodyEnvelopeKind::FormUrlEncoded,
             )
         } else {
             align_body_value(existing_row.as_ref().and_then(|d| d.body.as_deref()), op)
@@ -403,6 +440,12 @@ fn is_multipart_media_type(content_type: &str) -> bool {
     content_type.to_ascii_lowercase().starts_with("multipart/")
 }
 
+/// urlencoded 媒体类型判定（对齐面的 form 适用范围之二）：精确
+/// application/x-www-form-urlencoded（规范单值，媒型大小写不敏感）。
+fn is_urlencoded_media_type(content_type: &str) -> bool {
+    content_type.eq_ignore_ascii_case("application/x-www-form-urlencoded")
+}
+
 /// 文档 form 行定义（铺行与对齐的文档侧输入，按文档声明序）。
 struct FormRowDef {
     name: String,
@@ -410,15 +453,17 @@ struct FormRowDef {
     description: Option<String>,
 }
 
-/// form-data 行定义收集：multipart 请求体按 schema 属性展开（`format:
-/// binary` 与数组 of binary 归 file，其余取 schema 类型），formData 位置
-/// 参数（Swagger 2.0 form 接口）按参数定义展开（`type: file` 即 file）。
-/// 两来源规范上互斥（OpenAPI 3.0 无 formData 参数、Swagger 2.0 body 与
-/// formData 不共存），按序合并以防御非常规文档。
+/// form 系行定义收集（form-data 与 urlencoded 信封共用）：form 媒型请求体
+/// （multipart 或 urlencoded）按 schema 属性展开（`format: binary` 与数组
+/// of binary 归 file，其余取 schema 类型），formData 位置参数（Swagger 2.0
+/// form 接口）按参数定义展开（`type: file` 即 file）。两来源规范上互斥
+/// （OpenAPI 3.0 无 formData 参数、Swagger 2.0 body 与 formData 不共存），
+/// 按序合并以防御非常规文档。
 fn form_row_defs(op: &UnifiedOperation) -> Vec<FormRowDef> {
     let mut defs = Vec::new();
     if let Some(body) = &op.request_body
-        && is_multipart_media_type(&body.content_type)
+        && (is_multipart_media_type(&body.content_type)
+            || is_urlencoded_media_type(&body.content_type))
     {
         for (name, schema) in &body.schema.properties {
             let file_shaped = schema
@@ -458,8 +503,13 @@ fn form_row_defs(op: &UnifiedOperation) -> Vec<FormRowDef> {
 
 /// 定义声明 form-data 请求体的接口判定（对齐面的适用范围）：multipart
 /// 媒型请求体（OpenAPI 3.0 requestBody）或 formData 位置参数（Swagger
-/// 2.0——formData 参数即 form 系请求体的文档声明）。
+/// 2.0——formData 参数即 form 系请求体的文档声明）。urlencoded 媒型声明
+/// 优先分流（[`is_urlencoded_operation`]）——formData 参数配 urlencoded
+/// consumes 的接口归 urlencoded 铺行，不再按 multipart。
 fn is_form_data_operation(op: &UnifiedOperation) -> bool {
+    if is_urlencoded_operation(op) {
+        return false;
+    }
     op.request_body
         .as_ref()
         .is_some_and(|b| is_multipart_media_type(&b.content_type))
@@ -467,6 +517,15 @@ fn is_form_data_operation(op: &UnifiedOperation) -> bool {
             .parameters
             .iter()
             .any(|p| p.location == UnifiedParamLocation::FormData)
+}
+
+/// 定义声明 urlencoded 请求体的接口判定：请求体媒型为
+/// application/x-www-form-urlencoded（OpenAPI 3.0 requestBody 或 Swagger
+/// 2.0 formData 参数配 urlencoded consumes 的归一产物）。
+fn is_urlencoded_operation(op: &UnifiedOperation) -> bool {
+    op.request_body
+        .as_ref()
+        .is_some_and(|b| is_urlencoded_media_type(&b.content_type))
 }
 
 /// 用户 body 与文档请求体骨架对齐（补缺键、删骨架外键、已有值永不被覆盖
@@ -536,24 +595,28 @@ fn align_body_value(user_body: Option<&str>, op: &UnifiedOperation) -> Option<Op
     }
 }
 
-/// 用户 body 与文档 form 行定义对齐（form-data 信封；补缺删多、同名多行
-/// 保留、已填值/启停/标注不动——多文件 / 数组字段靠同名多行录入，与
-/// params 对齐 [`align_kv_rows`] 同口径）。`user_params`＝归位迁移源：
-/// Swagger 2.0 formData 参数此前被铺进 params 列，formData 位置参数名的
-/// 行（Value 原样，含已填值）迁入 body 行集——纯 formData 名字的同名行
-/// 全部迁入、body 行集已有该名字时接在其后（不去重不丢弃，其 params
-/// 行在 params 对齐后已清出，只迁移一次）；与非表单参数（query / path
-/// / cookie）同名的名字只在 body 缺行时迁入首条匹配行（该名字的
-/// params 行对齐后仍保留，追加会随同步累积）。form 信封
+/// 用户 body 与文档 form 行定义对齐（form 系信封——form-data 与
+/// urlencoded 共用；补缺删多、同名多行保留、已填值/启停/标注不动——多
+/// 文件 / 数组字段靠同名多行录入，与 params 对齐 [`align_kv_rows`] 同口径）。
+/// `seed_kind`＝首次铺底的信封 kind（调用方按定义媒型分流：multipart 定义
+/// 铺 form-data、urlencoded 定义铺 urlencoded）；存量信封 kind 原样保留
+/// （urlencoded 定义下已落库的 form-data 信封不自动改写——存量迁移另行
+/// 决定）。`user_params`＝归位迁移源：Swagger 2.0 formData 参数此前被铺进
+/// params 列，formData 位置参数名的行（Value 原样，含已填值）迁入 body
+/// 行集——纯 formData 名字的同名行全部迁入、body 行集已有该名字时接在其后
+/// （不去重不丢弃，其 params 行在 params 对齐后已清出，只迁移一次）；与
+/// 非表单参数（query / path / cookie）同名的名字只在 body 缺行时迁入首条
+/// 匹配行（该名字的 params 行对齐后仍保留，追加会随同步累积）。form 信封
 /// rows 缺失 / null＝空行集照常补缺迁移，rows 为其他非数组形态＝非法
 /// 整列不触碰。返回语义与 [`align_body_value`] 一致：外层 `None`＝不
-/// 写回——用户 body 是 none / 文本系 / urlencoded 信封、legacy 纯文本
-/// 或非法形态（用户有意选择，整列不触碰；归位激活门槛在调用方先行
-/// 排除此面），或 form 信封行集对齐后无变化。
+/// 写回——用户 body 是 none / 文本系 / legacy 纯文本或非法形态（用户有意
+/// 选择，整列不触碰；归位激活门槛在调用方先行排除此面），或 form 信封
+/// 行集对齐后无变化。
 fn align_form_body_value(
     user_body: Option<&str>,
     user_params: &str,
     op: &UnifiedOperation,
+    seed_kind: BodyEnvelopeKind,
 ) -> Option<Option<String>> {
     let defined = form_row_defs(op);
     let defined_names: std::collections::HashSet<&str> =
@@ -580,20 +643,25 @@ fn align_form_body_value(
                 .is_some_and(|name| form_param_names.contains(name))
         })
         .collect();
-    // 用户 body 侧行集：form-data 信封取 rows（Value 层保留行全部字段）；
-    // 其余信封 kind 与 legacy 纯文本不触碰（None 兜底）；rows 缺失 / null
-    // ＝空行集，行 name 非字符串视作文档外行参与删多
+    // 用户 body 侧行集：form 系信封（form-data / urlencoded）取 rows（Value
+    // 层保留行全部字段，读到的 kind 供写回保真）；其余信封 kind 与 legacy
+    // 纯文本不触碰（None 兜底）；rows 缺失 / null ＝空行集，行 name 非字符串
+    // 视作文档外行参与删多
     let mut kept: Vec<serde_json::Value> = Vec::new();
     let mut present: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut removed = 0usize;
+    let mut envelope_kind: Option<BodyEnvelopeKind> = None;
     match user_body {
         None => {}
         Some(text) => {
             let parsed: serde_json::Value = serde_json::from_str(text).ok()?;
             let obj = parsed.as_object()?;
-            if obj.get("kind").and_then(serde_json::Value::as_str) != Some("form-data") {
-                return None;
-            }
+            let kind = match obj.get("kind").and_then(serde_json::Value::as_str) {
+                Some("form-data") => BodyEnvelopeKind::FormData,
+                Some("urlencoded") => BodyEnvelopeKind::FormUrlEncoded,
+                _ => return None,
+            };
+            envelope_kind = Some(kind);
             match obj.get("rows") {
                 None | Some(serde_json::Value::Null) => {}
                 Some(serde_json::Value::Array(rows)) => {
@@ -666,12 +734,16 @@ fn align_form_body_value(
         present.insert(def.name.clone());
     }
     // 无 body 列＝首次铺底：即使定义零字段也铺空信封（multipart 接口的
-    // 信封存在本身即 CLI form 信封前提与前端 form 编辑面）；form 信封行集
-    // 对齐无变化则不写回（幂等）
+    // 信封存在本身即 CLI form 信封前提与前端 form 编辑面；kind 按定义媒型
+    // 取 seed_kind）；form 信封行集对齐无变化则不写回（幂等）
     if user_body.is_some() && added == 0 && removed == 0 {
         return None;
     }
-    Some(Some(write_form_data_envelope(kept)))
+    let written = match envelope_kind.unwrap_or(seed_kind) {
+        BodyEnvelopeKind::FormUrlEncoded => write_urlencoded_envelope(kept),
+        _ => write_form_data_envelope(kept),
+    };
+    Some(Some(written))
 }
 
 /// 扩容 definition：身份字段 + 定义侧元数据 doc。
@@ -2397,5 +2469,259 @@ mod tests {
         apply(&pool, "s1", None).await.unwrap();
         let ud = user_row(&pool, "POST /uploads").await.unwrap();
         assert_eq!(ud.body, body_first, "幂等：同名行不随同步累积");
+    }
+
+    // —— urlencoded 接口铺行（urlencoded 媒型声明：Swagger 2.0 consumes /
+    //    OpenAPI 3.0 requestBody）——
+
+    /// 断言 body 列为 kind=urlencoded 信封并取行数组（urlencoded 铺行断言
+    /// 的公共步；rows 键缺失＝空行集）。
+    fn envelope_urlencoded_rows(body: &str) -> Vec<serde_json::Value> {
+        let envelope: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(
+            envelope["kind"], "urlencoded",
+            "body 应为 urlencoded 信封: {body}"
+        );
+        envelope["rows"].as_array().cloned().unwrap_or_default()
+    }
+
+    /// Swagger 2.0 urlencoded 接口（formData 参数配 urlencoded consumes）：
+    /// 首次同步铺 urlencoded 信封、字段行齐全（type/description 随文档、值
+    /// 恒空），formData 参数不再落 params 列。
+    #[tokio::test]
+    async fn urlencoded_swagger2_seeds_urlencoded_envelope() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let doc = r#"{"swagger": "2.0", "info": {"title": "t", "version": "1"}, "paths": {"/login": {"post": {"tags": ["默认"], "summary": "登录", "consumes": ["application/x-www-form-urlencoded"], "parameters": [{"name": "username", "in": "formData", "type": "string", "description": "用户名"}, {"name": "remember", "in": "formData", "type": "boolean"}], "responses": {"200": {"description": "ok"}}}}}}"#;
+        fetch_seed(&pool, doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /login")
+            .await
+            .expect("urlencoded 接口铺行建行");
+        let rows = envelope_urlencoded_rows(ud.body.as_deref().expect("urlencoded 信封铺底"));
+        assert_eq!(rows.len(), 2);
+        let username = rows.iter().find(|r| r["name"] == "username").unwrap();
+        assert_eq!(username["type"], "string");
+        assert_eq!(username["description"], "用户名");
+        assert_eq!(username["value"], "", "铺行值恒空");
+        assert_eq!(username["enabled"], true);
+        let remember = rows.iter().find(|r| r["name"] == "remember").unwrap();
+        assert_eq!(remember["type"], "boolean");
+        let params: serde_json::Value = serde_json::from_str(&ud.params).unwrap();
+        assert_eq!(params, serde_json::json!([]), "formData 参数不铺 params 列");
+    }
+
+    /// Swagger 2.0 consumes 双声明（multipart + urlencoded）：维持 multipart
+    /// 判型——铺 form-data 信封，不铺 urlencoded。
+    #[tokio::test]
+    async fn swagger2_both_form_consumes_seeds_form_data_envelope() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let doc = r#"{"swagger": "2.0", "info": {"title": "t", "version": "1"}, "paths": {"/login": {"post": {"tags": ["默认"], "summary": "登录", "consumes": ["multipart/form-data", "application/x-www-form-urlencoded"], "parameters": [{"name": "username", "in": "formData", "type": "string"}], "responses": {"200": {"description": "ok"}}}}}}"#;
+        fetch_seed(&pool, doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /login").await.expect("铺行建行");
+        let rows = envelope_form_rows(ud.body.as_deref().expect("form-data 信封铺底"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["name"], "username");
+    }
+
+    /// OpenAPI 3 urlencoded requestBody：首次同步铺 urlencoded 信封，schema
+    /// 属性成行（type/description 随文档、值恒空）；无 schema 的 urlencoded
+    /// 铺空信封。
+    #[tokio::test]
+    async fn urlencoded_openapi3_seeds_urlencoded_envelope() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let doc = post_openapi3(&[
+            (
+                "/login",
+                r#"{"application/x-www-form-urlencoded": {"schema": {"type": "object", "properties": {
+                    "username": {"type": "string", "description": "用户名"},
+                    "age": {"type": "integer"}}}}}"#,
+            ),
+            ("/bare", r#"{"application/x-www-form-urlencoded": {}}"#),
+        ]);
+        fetch_seed(&pool, &doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /login")
+            .await
+            .expect("urlencoded requestBody 铺行建行");
+        let rows = envelope_urlencoded_rows(ud.body.as_deref().expect("urlencoded 信封铺底"));
+        assert_eq!(rows.len(), 2);
+        let username = rows.iter().find(|r| r["name"] == "username").unwrap();
+        assert_eq!(username["type"], "string");
+        assert_eq!(username["description"], "用户名");
+        assert_eq!(username["value"], "", "铺行值恒空");
+        let age = rows.iter().find(|r| r["name"] == "age").unwrap();
+        assert_eq!(age["type"], "integer");
+
+        // 无 schema：空 urlencoded 信封（rows 键不携带）
+        let ud = user_row(&pool, "POST /bare").await.unwrap();
+        let envelope: serde_json::Value = serde_json::from_str(&ud.body.unwrap()).unwrap();
+        assert_eq!(envelope["kind"], "urlencoded");
+        assert!(envelope.get("rows").is_none(), "无 schema 铺空信封");
+    }
+
+    /// OpenAPI 3 JSON 与 urlencoded 双声明：JSON 家族权重最高，现有行为
+    /// 不变（json 信封骨架铺底，urlencoded 分支不参与铺行）。
+    #[tokio::test]
+    async fn openapi3_json_and_urlencoded_still_seeds_json_envelope() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let doc = post_openapi3(&[(
+            "/login",
+            r#"{"application/json": {"schema": {"type": "object", "properties": {"id": {"type": "integer"}}}},
+               "application/x-www-form-urlencoded": {"schema": {"type": "object", "properties": {"username": {"type": "string"}}}}}"#,
+        )]);
+        fetch_seed(&pool, &doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /login").await.expect("铺底建行");
+        let body = envelope_json_text(&ud.body.expect("json 信封铺底"));
+        assert_eq!(body, serde_json::json!({"id": 0}), "JSON 骨架铺底不变");
+    }
+
+    /// 存量不改写（用户数据铁律）：urlencoded 判型的接口已落库 form-data
+    /// 信封（urlencoded 判型前按 formData 参数铺行的形态）重新同步后 kind
+    /// 保持 form-data、用户已填值不丢、文档缺行照常补齐。
+    #[tokio::test]
+    async fn urlencoded_definition_keeps_existing_form_data_envelope_and_values() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let doc = r#"{"swagger": "2.0", "info": {"title": "t", "version": "1"}, "paths": {"/login": {"post": {"tags": ["默认"], "summary": "登录", "consumes": ["application/x-www-form-urlencoded"], "parameters": [{"name": "username", "in": "formData", "type": "string", "description": "用户名"}, {"name": "remember", "in": "formData", "type": "boolean"}], "responses": {"200": {"description": "ok"}}}}}}"#;
+        fetch_seed(&pool, doc).await;
+        seed_user_row(
+            &pool,
+            "POST /login",
+            Some(
+                r#"{"kind":"form-data","rows":[{"name":"username","value":"张三","type":"string"}]}"#,
+            ),
+            "[]",
+        )
+        .await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /login").await.unwrap();
+        let rows = envelope_form_rows(ud.body.as_deref().expect("存量信封保留"));
+        let username = rows.iter().find(|r| r["name"] == "username").unwrap();
+        assert_eq!(username["value"], "张三", "已填值不丢");
+        assert_eq!(username["type"], "string", "保留行标注不动");
+        assert!(
+            rows.iter().any(|r| r["name"] == "remember"),
+            "文档缺行照常补齐"
+        );
+    }
+
+    /// urlencoded 定义 + 用户 body 是 none 信封（有意选择）：body 整列不
+    /// 触碰，formData 参数维持铺 params、已填值不动（归位不得以丢值为代价
+    /// 的同口径保护）。
+    #[tokio::test]
+    async fn urlencoded_definition_user_none_body_keeps_params_rows() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let doc = r#"{"swagger": "2.0", "info": {"title": "t", "version": "1"}, "paths": {"/login": {"post": {"tags": ["默认"], "summary": "登录", "consumes": ["application/x-www-form-urlencoded"], "parameters": [{"name": "username", "in": "formData", "type": "string"}], "responses": {"200": {"description": "ok"}}}}}}"#;
+        fetch_seed(&pool, doc).await;
+        seed_user_row(
+            &pool,
+            "POST /login",
+            Some(r#"{"kind":"none"}"#),
+            r#"[{"name":"username","value":"张三"}]"#,
+        )
+        .await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /login").await.unwrap();
+        assert_eq!(
+            ud.body.as_deref(),
+            Some(r#"{"kind":"none"}"#),
+            "none 信封整列不触碰"
+        );
+        let params: serde_json::Value = serde_json::from_str(&ud.params).unwrap();
+        assert_eq!(params[0]["name"], "username", "formData 参数维持铺 params");
+        assert_eq!(params[0]["value"], "张三", "已填值原地保留");
+    }
+
+    /// urlencoded 定义 + body 无列：params 列已填的 formData 行迁入
+    /// urlencoded 信封（与 form-data 归位同口径，值不丢），params 清出。
+    #[tokio::test]
+    async fn urlencoded_definition_migrates_params_values_into_envelope() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let doc = r#"{"swagger": "2.0", "info": {"title": "t", "version": "1"}, "paths": {"/login": {"post": {"tags": ["默认"], "summary": "登录", "consumes": ["application/x-www-form-urlencoded"], "parameters": [{"name": "username", "in": "formData", "type": "string"}], "responses": {"200": {"description": "ok"}}}}}}"#;
+        seed_user_row(
+            &pool,
+            "POST /login",
+            None,
+            r#"[{"name":"username","value":"张三","type":"string"}]"#,
+        )
+        .await;
+        fetch_seed(&pool, doc).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /login").await.unwrap();
+        let rows = envelope_urlencoded_rows(ud.body.as_deref().expect("归位写回"));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["name"], "username");
+        assert_eq!(
+            rows[0]["value"], "张三",
+            "params 已填值迁移（用户数据铁律）"
+        );
+        let params: serde_json::Value = serde_json::from_str(&ud.params).unwrap();
+        assert_eq!(params, serde_json::json!([]), "params 列清出已迁移行");
+    }
+
+    /// urlencoded 信封的二次同步对齐（params 先例「补缺删多、已填值/启停
+    /// /标注不动」）：文档新字段补行、删掉的字段行剔除、保留行值原样、
+    /// 信封 kind 保持 urlencoded。
+    #[tokio::test]
+    async fn urlencoded_envelope_resync_aligns_rows_keeps_user_values() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let gen1 = post_openapi3(&[(
+            "/login",
+            r#"{"application/x-www-form-urlencoded": {"schema": {"type": "object", "properties": {
+                "username": {"type": "string", "description": "用户名"},
+                "age": {"type": "integer"}}}}}"#,
+        )]);
+        fetch_seed(&pool, &gen1).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        // 用户已填值 / 禁用（username 未设 enabled＝缺省启用）
+        seed_user_row(
+            &pool,
+            "POST /login",
+            Some(
+                r#"{"kind":"urlencoded","rows":[{"name":"username","value":"张三"},{"name":"age","value":"3","enabled":false,"type":"integer"}]}"#,
+            ),
+            "[]",
+        )
+        .await;
+        // 二代文档：age 删除、memo 新增、username 保持
+        let gen2 = post_openapi3(&[(
+            "/login",
+            r#"{"application/x-www-form-urlencoded": {"schema": {"type": "object", "properties": {
+                "username": {"type": "string", "description": "用户名"},
+                "memo": {"type": "string", "description": "备注"}}}}}"#,
+        )]);
+        fetch_seed(&pool, &gen2).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /login").await.unwrap();
+        let rows = envelope_urlencoded_rows(&ud.body.as_deref().expect("对齐写回"));
+        assert_eq!(rows.len(), 2, "删一补一");
+        let username = rows.iter().find(|r| r["name"] == "username").unwrap();
+        assert_eq!(username["value"], "张三", "已填值不动");
+        let memo = rows.iter().find(|r| r["name"] == "memo").unwrap();
+        assert_eq!(memo["type"], "string");
+        assert_eq!(memo["description"], "备注");
+        assert_eq!(memo["value"], "", "补行值恒空");
+        assert!(
+            rows.iter().all(|r| r["name"] != "age"),
+            "文档已删字段行剔除"
+        );
     }
 }

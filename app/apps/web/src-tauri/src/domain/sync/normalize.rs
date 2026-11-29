@@ -273,27 +273,33 @@ fn ref_tail(reference: &str) -> Option<&str> {
     reference.rsplit('/').next().filter(|s| !s.is_empty())
 }
 
-/// JSON 家族媒体类型的择优权重（越小越优先）：精确 application/json 最优先；
-/// `+json` 后缀变体与 text/json 同属 JSON 家族居次；其余兜底。
-fn json_family_rank(media_type: &str) -> u8 {
+/// 媒体类型的择优权重（越小越优先）：精确 application/json 最优先；
+/// `+json` 后缀变体与 text/json 同属 JSON 家族居次；multipart（含文件的
+/// 结构化表单）居中；application/x-www-form-urlencoded 随后；其余兜底。
+/// form 系双声明（multipart 与 urlencoded 同现）按此序收敛到 multipart。
+fn media_type_rank(media_type: &str) -> u8 {
     let lowered = media_type.to_ascii_lowercase();
     if lowered == "application/json" {
         0
     } else if lowered.ends_with("+json") || lowered == "text/json" {
         1
-    } else {
+    } else if lowered.starts_with("multipart/") {
         2
+    } else if lowered == "application/x-www-form-urlencoded" {
+        3
+    } else {
+        4
     }
 }
 
-/// 多媒体类型候选择优：按 [`json_family_rank`] 取权重最小者（同权重保持
+/// 多媒体类型候选择优：按 [`media_type_rank`] 取权重最小者（同权重保持
 /// 声明序取先）。Swashbuckle 等生成器常见一个 requestBody / response 声明
 /// 多个 JSON 媒型，而 JSON 对象键序使 `application/*+json` 之类变体排在
 /// 精确 application/json 之前——直接取首键会选错媒型。
 fn pick_media_type<'a>(candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let mut best: Option<(&'a str, u8)> = None;
     for candidate in candidates {
-        let rank = json_family_rank(candidate);
+        let rank = media_type_rank(candidate);
         let take = match best {
             None => true,
             Some((_, best_rank)) => rank < best_rank,
@@ -468,6 +474,46 @@ fn unify_v2_operation(
         }
     }
 
+    // formData 参数接口的 form 媒型判型（consumes 候选集 operation 级与全局
+    // 级合并）：声明 urlencoded 且不含 multipart → 归一出 urlencoded 请求体
+    // （同步铺行与前端页签定位按媒型分流；schema 面不折叠——form 行定义仍由
+    // formData 位置参数承载）；含 multipart（含双声明）或缺省维持现状——
+    // 请求体面不生成。body 参数已在场时不动（body 与 formData 规范上互斥，
+    // 乱文档保留 body 面）
+    if op
+        .parameters
+        .iter()
+        .flatten()
+        .any(|p| p.location == v2::ParameterLocation::FormData)
+        && request_body.is_none()
+    {
+        let declares_urlencoded = |op_consumes: &[String], global: &[String]| {
+            op_consumes
+                .iter()
+                .chain(global.iter())
+                .any(|c| c.eq_ignore_ascii_case("application/x-www-form-urlencoded"))
+        };
+        let declares_multipart = |op_consumes: &[String], global: &[String]| {
+            op_consumes
+                .iter()
+                .chain(global.iter())
+                .any(|c| c.to_ascii_lowercase().starts_with("multipart/"))
+        };
+        let op_consumes = op.consumes.as_deref().unwrap_or(&[]);
+        let global_consumes = doc.consumes.as_deref().unwrap_or(&[]);
+        if declares_urlencoded(op_consumes, global_consumes)
+            && !declares_multipart(op_consumes, global_consumes)
+        {
+            request_body = Some(UnifiedRequestBody {
+                content_type: "application/x-www-form-urlencoded".to_owned(),
+                required: false,
+                description: None,
+                schema: UnifiedSchema::empty(),
+                example: None,
+            });
+        }
+    }
+
     let mut responses = Vec::new();
     for (status, response) in &op.responses {
         // 全局 $ref 已在 JSON 层内联，此处都是实体
@@ -506,7 +552,7 @@ fn unify_v2_operation(
 }
 
 /// v2 请求/响应体类型：operation 级 consumes/produces 优先于全局（层级序
-/// 参与择优），候选集内按 JSON 家族择优（见 [`pick_media_type`]），缺省
+/// 参与择优），候选集内按 [`pick_media_type`] 的媒型权重择优，缺省
 /// application/json。
 fn content_type_v2(op_level: &[String], global: &[String]) -> String {
     pick_media_type(op_level.iter().chain(global.iter()).map(String::as_str))
@@ -1394,5 +1440,141 @@ mod tests {
         assert_eq!(param.location, UnifiedParamLocation::FormData);
         assert!(param.required);
         assert_eq!(param.param_type, "file");
+    }
+
+    /// 2.0 formData 参数配 urlencoded consumes：归一出 urlencoded 请求体
+    /// （判型面；schema 面不折叠，form 行定义仍由 formData 参数承载）。
+    #[test]
+    fn v2_form_data_with_urlencoded_consumes_normalizes_urlencoded_body() {
+        let raw = r##"{"swagger":"2.0","info":{"title":"t","version":"1"},
+            "paths":{"/login":{"post":{
+              "consumes":["application/x-www-form-urlencoded"],
+              "parameters":[
+                {"name":"username","in":"formData","type":"string","description":"用户名"},
+                {"name":"password","in":"formData","type":"string"}],
+              "responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        let body = doc.operations[0].request_body.as_ref().unwrap();
+        assert_eq!(body.content_type, "application/x-www-form-urlencoded");
+        assert!(
+            body.schema.properties.is_empty(),
+            "schema 面不折叠（form 行定义走 formData 参数）"
+        );
+        // formData 参数保真保留（铺行定义来源）
+        let params = &doc.operations[0].parameters;
+        assert_eq!(params.len(), 2);
+        assert!(
+            params
+                .iter()
+                .all(|p| p.location == UnifiedParamLocation::FormData)
+        );
+    }
+
+    /// 2.0 formData 参数的 urlencoded 声明落在全局 consumes：同样归一出
+    /// urlencoded 请求体（operation 级与全局级候选集合并判定）。
+    #[test]
+    fn v2_form_data_with_global_urlencoded_consumes_normalizes_urlencoded_body() {
+        let raw = r##"{"swagger":"2.0","info":{"title":"t","version":"1"},
+            "consumes":["application/x-www-form-urlencoded"],
+            "paths":{"/login":{"post":{
+              "parameters":[{"name":"username","in":"formData","type":"string"}],
+              "responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        let body = doc.operations[0].request_body.as_ref().unwrap();
+        assert_eq!(body.content_type, "application/x-www-form-urlencoded");
+    }
+
+    /// 2.0 formData 参数配 multipart consumes：请求体面不生成（现状维持，
+    /// 铺行由 formData 参数承载）。
+    #[test]
+    fn v2_form_data_with_multipart_consumes_keeps_no_request_body() {
+        let raw = r##"{"swagger":"2.0","info":{"title":"t","version":"1"},
+            "paths":{"/upload":{"post":{
+              "consumes":["multipart/form-data"],
+              "parameters":[{"name":"file","in":"formData","type":"file"}],
+              "responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        assert!(doc.operations[0].request_body.is_none());
+    }
+
+    /// 2.0 formData 参数 consumes 双声明（multipart + urlencoded）：维持
+    /// multipart 判型——请求体面不生成。
+    #[test]
+    fn v2_form_data_with_both_form_consumes_keeps_no_request_body() {
+        let raw = r##"{"swagger":"2.0","info":{"title":"t","version":"1"},
+            "paths":{"/login":{"post":{
+              "consumes":["multipart/form-data","application/x-www-form-urlencoded"],
+              "parameters":[{"name":"username","in":"formData","type":"string"}],
+              "responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        assert!(doc.operations[0].request_body.is_none());
+    }
+
+    /// 2.0 formData 参数无任何 consumes 声明：请求体面不生成（缺省维持现状）。
+    #[test]
+    fn v2_form_data_without_consumes_keeps_no_request_body() {
+        let raw = r##"{"swagger":"2.0","info":{"title":"t","version":"1"},
+            "paths":{"/login":{"post":{
+              "parameters":[{"name":"username","in":"formData","type":"string"}],
+              "responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        assert!(doc.operations[0].request_body.is_none());
+    }
+
+    /// 3.0 requestBody 的 urlencoded content：归一保留为请求体媒型（铺行面
+    /// 按此分流，schema 属性为行定义来源）。
+    #[test]
+    fn v3_urlencoded_request_body_carries_media_type() {
+        let raw = r##"{"openapi":"3.0.1","info":{"title":"t","version":"1"},
+            "paths":{"/login":{"post":{"requestBody":{"content":{
+              "application/x-www-form-urlencoded":{"schema":{"type":"object",
+              "properties":{"username":{"type":"string"}}}}}},
+              "responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        let body = doc.operations[0].request_body.as_ref().unwrap();
+        assert_eq!(body.content_type, "application/x-www-form-urlencoded");
+        assert_eq!(body.schema.schema_type, "object");
+    }
+
+    /// 3.0 form 系双声明（multipart + urlencoded 同现）：multipart 胜出
+    /// （含文件的结构化形态优先于纯键值）。
+    #[test]
+    fn v3_both_form_media_types_pick_multipart() {
+        let raw = r##"{"openapi":"3.0.1","info":{"title":"t","version":"1"},
+            "paths":{"/login":{"post":{"requestBody":{"content":{
+              "application/x-www-form-urlencoded":{"schema":{"type":"object","properties":{"u":{"type":"string"}}}},
+              "multipart/form-data":{"schema":{"type":"object","properties":{"f":{"type":"string","format":"binary"}}}}}},
+              "responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        let body = doc.operations[0].request_body.as_ref().unwrap();
+        assert_eq!(body.content_type, "multipart/form-data");
+        // schema 内容随所选媒型取（不残留 urlencoded 分支的属性）
+        let names: Vec<&str> = body
+            .schema
+            .properties
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .collect();
+        assert_eq!(names, vec!["f"]);
+    }
+
+    /// 3.0 JSON 与 urlencoded 双声明：JSON 家族权重最高，现有行为不变。
+    #[test]
+    fn v3_json_and_urlencoded_still_pick_json() {
+        let raw = r##"{"openapi":"3.0.1","info":{"title":"t","version":"1"},
+            "paths":{"/login":{"post":{"requestBody":{"content":{
+              "application/x-www-form-urlencoded":{"schema":{"type":"object","properties":{"u":{"type":"string"}}}},
+              "application/json":{"schema":{"type":"object","properties":{"j":{"type":"string"}}}}}},
+              "responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        let body = doc.operations[0].request_body.as_ref().unwrap();
+        assert_eq!(body.content_type, "application/json");
+        let names: Vec<&str> = body
+            .schema
+            .properties
+            .iter()
+            .map(|(n, _)| n.as_str())
+            .collect();
+        assert_eq!(names, vec!["j"]);
     }
 }

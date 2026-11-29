@@ -38,6 +38,8 @@ import {
  * 行序即行 JSON 序（发送序）；行首拖拽把手（HTML5 原生拖拽，键盘 Alt+↑/↓ 同效）、
  * 行级启停（path 参数行为结构必需，以只读芯片代替启停勾选）。「批量编辑」纯文字
  * 按钮悬浮表头行右端（脱离 flex 流），悬浮表格区才显形，键盘聚焦同样显形。
+ * 窄容器兜底：值与说明两列各持 min-w-24 可读下限不压缩，内容超出容器宽时由
+ * 表格滚动容器横向滚动（列头与行同宽对齐，滚动同步）。
  *
  * 行补全：数据行尾常驻一行占位行（数据为空亦有之）——参数名输入即转正为数据行、
  * 底部再续新占位行；占位行不可移除（无移除钮），值 / 类型 / 说明锁定至转正后。
@@ -297,8 +299,9 @@ function KvRowLine({
       />
       {isFileRow ? (
         // file 行值格：完整路径只经系统选择器落入（「选择文件」单选、不限
-        // 扩展），显示用 basename、title 悬停全路径；无值时仅显示入口
-        <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5">
+        // 扩展），显示用 basename、title 悬停全路径；无值时仅显示入口。
+        // min-w-24 与文本值列同一可读下限（窄容器不压缩，超出由滚动容器承载）
+        <div className="flex h-7 min-w-24 flex-1 items-center gap-1.5">
           <Button
             type="button"
             variant="ghost"
@@ -336,7 +339,7 @@ function KvRowLine({
           disabled={isPlaceholder}
           workspaceId={maskValue || isPlaceholder ? null : suggestWorkspaceId}
           className={cn(
-            'h-7 min-w-0 flex-1 border-transparent font-mono text-xs hover:border-input',
+            'h-7 min-w-24 flex-1 border-transparent font-mono text-xs hover:border-input',
             maskValue && 'text-muted-foreground',
           )}
         />
@@ -374,7 +377,7 @@ function KvRowLine({
         disabled={isPlaceholder}
         // 单行截断承载超长省略：title 悬停全文，聚焦后可完整编辑
         title={row.description === '' ? undefined : row.description}
-        className="h-7 min-w-0 flex-1 border-transparent font-mono text-xs hover:border-input"
+        className="h-7 min-w-24 flex-1 border-transparent font-mono text-xs hover:border-input"
       />
       {isPlaceholder ? (
         // 占位行不可移除：移除钮位留空壳保列几何
@@ -397,7 +400,8 @@ function KvRowLine({
 
 /** 表格列头行：列标题按宿主面收敛——类型列仅在 allowedTypes 存在时出现；
  *  列几何与内容行共享同一套固定段宽度（把手 w-5 / 启停 w-6 / 参数名 w-40 /
- *  类型 w-24 / 移除钮位 w-7），值与说明两列 flex-1 的剩余空间分配才逐列一致。
+ *  类型 w-24 / 移除钮位 w-7），值与说明两列 flex-1 且同以 min-w-24 为可读
+ *  下限（窄容器下列不压缩到文字重叠，剩余空间分配仍逐列一致）。
  *  列头文字 pl-2.5 与行内输入框框内左缘对齐（Input / SelectTrigger 框内左
  *  padding 同为 pl-2.5）；操作列头不出文字（移除语义由行尾钮自明），右端
  *  「批量编辑」纯文字按钮 absolute 浮于行尾，不进 flex 流（否则表头固定尾段
@@ -419,11 +423,11 @@ function KvHeaderRow({
       <span className="w-5 shrink-0" />
       <span className="w-6 shrink-0" />
       <span className={cn(label, 'w-40 text-left')}>{t('editor.kvColumnName')}</span>
-      <span className={cn(label, 'min-w-0 flex-1 text-left')}>{t('editor.kvColumnValue')}</span>
+      <span className={cn(label, 'min-w-24 flex-1 text-left')}>{t('editor.kvColumnValue')}</span>
       {hasTypeColumn && (
         <span className={cn(label, 'w-24 text-left')}>{t('editor.kvColumnType')}</span>
       )}
-      <span className={cn(label, 'min-w-0 flex-1 text-left')}>
+      <span className={cn(label, 'min-w-24 flex-1 text-left')}>
         {t('editor.kvColumnDescription')}
       </span>
       {/* 定宽对齐行尾移除钮（size-7）；无列头文字，批量编辑钮悬浮其上 */}
@@ -582,80 +586,87 @@ export function KvEditor({
   }
 
   return (
-    <div className={cn('group/kv flex flex-col gap-1 p-3', className)}>
-      <KvHeaderRow
-        hasTypeColumn={hasTypeColumn}
-        bulkButton={
-          <button
-            type="button"
-            disabled={bulkMasked}
-            title={bulkMasked ? t('editor.kvBulkMaskedHint') : undefined}
-            // 纯文字按钮（无 Button 组件的盒模型与按压位移），浮于表头行右端、
-            // 移除钮位列之上（列头无文字，right-0 不重叠）；悬浮表格区才显形，
-            // 键盘聚焦同样显形（focus-visible 显形保证 Tab 可达）
-            className="absolute top-1/2 right-0 -translate-y-1/2 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/kv:opacity-100 hover:text-primary focus-visible:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
-            onClick={enterBulk}
-            data-testid="kv-bulk-edit"
-          >
-            {t('editor.kvBulkEdit')}
-          </button>
-        }
-      />
-      {idState.rows.map(({ id, row }, index) => (
-        <KvRowLine
-          key={id}
-          row={row}
-          index={index}
-          isLast={index === rows.length - 1}
-          allowedTypes={allowedTypes}
-          maskValue={maskValueOf !== undefined && maskValueOf(row.name) && revealValues !== true}
-          isPathParam={pathNames.has(row.name)}
-          suggestWorkspaceId={suggestWorkspaceId}
-          onChange={(next) => updateRow(index, next)}
-          onRemove={() => removeRow(index)}
-          onMove={moveRow}
-          removeLabel={t('editor.kvRemoveRow')}
-          reorderLabel={t('editor.kvReorderLabel')}
-          reorderHint={t('editor.kvReorderHint')}
-          autoFocusName={id === addedRowId}
-          draggable={dragArmedId === id}
-          dragging={dragFromIndex === index}
-          dropTarget={dragOverIndex === index && dragFromIndex !== null && dragFromIndex !== index}
-          onDragStart={setDragFromIndex}
-          onDragOver={(index_) => setDragOverIndex(index_)}
-          onDrop={(index_) => {
-            if (dragFromIndex !== null) moveRow(dragFromIndex, index_)
-            dragEnd()
-          }}
-          onDragEnd={dragEnd}
-          onArm={(armed) => setDragArmedId(armed ? id : null)}
+    <div className={cn('group/kv flex flex-col p-3', className)}>
+      {/* 横向滚动边界：表格内容（列头行＋数据行＋占位行）在此容器内横向滚动，
+          不向上撑破请求面板。窄容器下各行 min-content（固定段＋弹性列 min-w-24
+          下限之和）超出容器宽即出滚动条；容器充足时无滚动条、表现与常规一致 */}
+      <div className="flex min-w-0 flex-col gap-1 overflow-x-auto" data-testid="kv-table-scroll">
+        <KvHeaderRow
+          hasTypeColumn={hasTypeColumn}
+          bulkButton={
+            <button
+              type="button"
+              disabled={bulkMasked}
+              title={bulkMasked ? t('editor.kvBulkMaskedHint') : undefined}
+              // 纯文字按钮（无 Button 组件的盒模型与按压位移），浮于表头行右端、
+              // 移除钮位列之上（列头无文字，right-0 不重叠）；悬浮表格区才显形，
+              // 键盘聚焦同样显形（focus-visible 显形保证 Tab 可达）
+              className="absolute top-1/2 right-0 -translate-y-1/2 text-xs text-muted-foreground opacity-0 transition-opacity group-hover/kv:opacity-100 hover:text-primary focus-visible:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none"
+              onClick={enterBulk}
+              data-testid="kv-bulk-edit"
+            >
+              {t('editor.kvBulkEdit')}
+            </button>
+          }
         />
-      ))}
-      {rows.at(-1)?.name !== '' && (
-        <KvRowLine
-          key="placeholder"
-          row={PLACEHOLDER_ROW}
-          index={rows.length}
-          isLast
-          isPlaceholder
-          onAdoptName={adoptPlaceholder}
-          allowedTypes={allowedTypes}
-          onChange={() => undefined}
-          onRemove={() => undefined}
-          onMove={moveRow}
-          removeLabel={t('editor.kvRemoveRow')}
-          reorderLabel={t('editor.kvReorderLabel')}
-          reorderHint={t('editor.kvReorderHint')}
-          draggable={false}
-          dropTarget={false}
-          dragging={false}
-          onDragStart={() => undefined}
-          onDragOver={() => undefined}
-          onDrop={() => undefined}
-          onDragEnd={() => undefined}
-          onArm={() => undefined}
-        />
-      )}
+        {idState.rows.map(({ id, row }, index) => (
+          <KvRowLine
+            key={id}
+            row={row}
+            index={index}
+            isLast={index === rows.length - 1}
+            allowedTypes={allowedTypes}
+            maskValue={maskValueOf !== undefined && maskValueOf(row.name) && revealValues !== true}
+            isPathParam={pathNames.has(row.name)}
+            suggestWorkspaceId={suggestWorkspaceId}
+            onChange={(next) => updateRow(index, next)}
+            onRemove={() => removeRow(index)}
+            onMove={moveRow}
+            removeLabel={t('editor.kvRemoveRow')}
+            reorderLabel={t('editor.kvReorderLabel')}
+            reorderHint={t('editor.kvReorderHint')}
+            autoFocusName={id === addedRowId}
+            draggable={dragArmedId === id}
+            dragging={dragFromIndex === index}
+            dropTarget={
+              dragOverIndex === index && dragFromIndex !== null && dragFromIndex !== index
+            }
+            onDragStart={setDragFromIndex}
+            onDragOver={(index_) => setDragOverIndex(index_)}
+            onDrop={(index_) => {
+              if (dragFromIndex !== null) moveRow(dragFromIndex, index_)
+              dragEnd()
+            }}
+            onDragEnd={dragEnd}
+            onArm={(armed) => setDragArmedId(armed ? id : null)}
+          />
+        ))}
+        {rows.at(-1)?.name !== '' && (
+          <KvRowLine
+            key="placeholder"
+            row={PLACEHOLDER_ROW}
+            index={rows.length}
+            isLast
+            isPlaceholder
+            onAdoptName={adoptPlaceholder}
+            allowedTypes={allowedTypes}
+            onChange={() => undefined}
+            onRemove={() => undefined}
+            onMove={moveRow}
+            removeLabel={t('editor.kvRemoveRow')}
+            reorderLabel={t('editor.kvReorderLabel')}
+            reorderHint={t('editor.kvReorderHint')}
+            draggable={false}
+            dropTarget={false}
+            dragging={false}
+            onDragStart={() => undefined}
+            onDragOver={() => undefined}
+            onDrop={() => undefined}
+            onDragEnd={() => undefined}
+            onArm={() => undefined}
+          />
+        )}
+      </div>
     </div>
   )
 }

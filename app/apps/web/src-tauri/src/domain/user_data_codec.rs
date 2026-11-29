@@ -136,6 +136,17 @@ pub fn write_form_data_envelope(rows: Vec<Value>) -> String {
     Value::Object(envelope).to_string()
 }
 
+/// urlencoded 信封写回（与前端 serializeBodyDraft 契约一致）：紧凑 JSON、
+/// rows 非空才携带（空行集即最简形态 `{"kind":"urlencoded"}`）。
+pub fn write_urlencoded_envelope(rows: Vec<Value>) -> String {
+    let mut envelope = serde_json::Map::new();
+    envelope.insert("kind".into(), Value::String("urlencoded".into()));
+    if !rows.is_empty() {
+        envelope.insert("rows".into(), Value::Array(rows));
+    }
+    Value::Object(envelope).to_string()
+}
+
 /// 用户 KV 行列解析（params / headers 列共用）：合法 JSON 行数组返回行集，
 /// 其余形态（含坏 JSON、JSON 对象等非数组）一律 None——调用方原文保真，
 /// 不改写不可解析的用户数据。
@@ -232,6 +243,21 @@ mod tests {
 
         let empty = parse_body_envelope(&write_form_data_envelope(Vec::new())).unwrap();
         assert_eq!(empty.kind, BodyEnvelopeKind::FormData);
+        assert!(empty.rows.is_empty(), "空行集不携带 rows 键");
+    }
+
+    /// urlencoded 信封写读 roundtrip：rows 非空携带、空行集只有 kind（与
+    /// 前端 serializeBodyDraft 同构）。
+    #[test]
+    fn urlencoded_envelope_roundtrip() {
+        let rows = vec![scaffold_kv_row("username", "string", Some("用户名"))];
+        let envelope = parse_body_envelope(&write_urlencoded_envelope(rows)).unwrap();
+        assert_eq!(envelope.kind, BodyEnvelopeKind::FormUrlEncoded);
+        assert_eq!(envelope.rows.len(), 1);
+        assert_eq!(envelope.rows[0].key, "username");
+
+        let empty = parse_body_envelope(&write_urlencoded_envelope(Vec::new())).unwrap();
+        assert_eq!(empty.kind, BodyEnvelopeKind::FormUrlEncoded);
         assert!(empty.rows.is_empty(), "空行集不携带 rows 键");
     }
 

@@ -129,6 +129,7 @@ describe('RunningStep（多个服务同时在途）', () => {
       },
     })
     const cancelSpy = vi.spyOn(useSyncWizardStore.getState(), 'cancelService')
+    const skipSpy = vi.spyOn(useSyncWizardStore.getState(), 'skipService')
     render(<RunningStep />, { wrapper: createQueryWrapper() })
 
     // 每行呈现自己的状态：两路拉取中、一路对比中，未轮到的显示排队
@@ -145,13 +146,37 @@ describe('RunningStep（多个服务同时在途）', () => {
     expect(rows[2]!.textContent).toContain('对比中…')
     expect(rows[3]!.textContent).toContain('排队中')
 
-    // 拉取中的两行各有取消按钮；对比中（只读短任务）与排队行没有
+    // 拉取中的两行各有取消按钮；对比中（只读短任务）没有
     const buttons = screen.getAllByTestId('wizard-cancel-fetch')
     expect(buttons).toHaveLength(2)
     // 取消第二行：只作用于该服务，另一路在途拉取不受影响
     await user.click(buttons[1]!)
     expect(cancelSpy).toHaveBeenCalledTimes(1)
     expect(cancelSpy).toHaveBeenCalledWith('s2')
+
+    // 排队行的动作是跳过而非取消：跳过钮只出现在排队行，点击调 skipService
+    const skipButtons = screen.getAllByTestId('wizard-skip-queued')
+    expect(skipButtons).toHaveLength(1)
+    await user.click(skipButtons[0]!)
+    expect(skipSpy).toHaveBeenCalledTimes(1)
+    expect(skipSpy).toHaveBeenCalledWith('s4')
+  })
+
+  it('排队行点跳过：立即落为中性「已跳过」（与取消同一条落定路径，无警示色）', () => {
+    useSyncWizardStore.setState({
+      open: true,
+      phase: 'running',
+      runs: { s1: { status: 'queued' } },
+    })
+    render(<RunningStep />, { wrapper: createQueryWrapper() })
+
+    fireEvent.click(screen.getByTestId('wizard-skip-queued'))
+    // 跳过落定＝中性「已跳过」文案（非警示色、非「已取消」），跳过钮消失
+    const row = screen.getByRole('listitem')
+    expect(row.textContent).toContain('已跳过')
+    expect(row.textContent).not.toContain('已取消')
+    expect(row.querySelector('.text-destructive')).toBeNull()
+    expect(screen.queryByTestId('wizard-skip-queued')).toBeNull()
   })
 
   it('活动面板：多个在途时标题给在途计数，逐行列出各服务的名称、地址与已用时', () => {

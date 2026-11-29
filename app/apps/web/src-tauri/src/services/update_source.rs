@@ -2007,6 +2007,11 @@ mod tests {
 
     #[test]
     fn discard_staged_update_removes_namespaced_file() {
+        // 持扫场互斥锁到用例结束：在共享的系统临时目录根创建暂存包，扫场
+        // 用例的「多就绪包取最大版本」不得读到它
+        let _guard = sweep_lock()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let file = std::env::temp_dir().join(format!("{STAGED_UPDATE_PREFIX}7.7.7.exe"));
         std::fs::write(&file, b"pkg").unwrap();
         discard_staged_update("7.7.7").unwrap();
@@ -3177,6 +3182,11 @@ mod tests {
 
     #[tokio::test]
     async fn folder_download_cancel_fails_cancelled_without_staging() {
+        // 持扫场互斥锁到断言结束：下方在共享的系统临时目录根断言
+        // `APilot-update-9.9.9.exe` 不存在，扫场用例会临时创建同名包
+        let _guard = sweep_lock()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // 预先取消：外层 select 立即放行 CANCELLED；blocking 进入校验前的
         // 同步检查点兜底拦截（随机先行分支两种结果同为 CANCELLED），无暂存包
         let dir = stage_source("foldercancel", |_| {});

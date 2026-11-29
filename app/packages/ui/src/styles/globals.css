@@ -447,3 +447,41 @@
   stroke: var(--canvas-edge);
   fill: var(--canvas-edge);
 }
+
+/*
+ * 减少动态效果降级（prefers-reduced-motion: reduce）：入场／退场动效去掉
+ * 位移、缩放、旋转与模糊，只保留淡入淡出。
+ *
+ * 弹层的动画类带 data-open: / data-closed: / data-[state=delayed-open]:
+ * 等变体前缀，变体前缀是 class token 文本的一部分（DOM 里没有裸
+ * animate-in token），类选择器 .animate-in 够不着，故用属性子串选择器
+ * 命中全部变体写法。子串仅匹配 animate-in / animate-out 两种词根，不误
+ * 中 animate-none 等相邻工具类。
+ *
+ * tw-animate-css 的 zoom / slide / spin / blur 工具类只改写 --tw-enter-* /
+ * --tw-exit-* 变量，enter / exit keyframes 在元素上读取这些变量，故在此
+ * 重置变量即改变动画的目标帧；淡入淡出保留——透明度不涉及空间运动，且
+ * 动画保持真实运行（含 animationend 事件）。Base UI 弹层等动画结束才卸载
+ * （useAnimationsFinished 无超时兜底），不能用 animation: none 让动画
+ * 消失，否则弹层关不掉、遮罩残留。属性选择器无条件命中（不问 data-open
+ * 状态），exit 变量提前置位无害：只被 exit 动画运行时读取。
+ *
+ * 本规则位于顶层（unlayered）：层叠中 layers 的比较先于 specificity，
+ * unlayered 声明必胜 utilities layer 内的变体工具类声明（如
+ * .data-open\:zoom-in-95:where([data-open])），与各自特异性无关。
+ */
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-in"],
+  [class*="animate-out"] {
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-enter-scale: 1;
+    --tw-enter-rotate: 0;
+    --tw-enter-blur: 0;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+    --tw-exit-scale: 1;
+    --tw-exit-rotate: 0;
+    --tw-exit-blur: 0;
+  }
+}

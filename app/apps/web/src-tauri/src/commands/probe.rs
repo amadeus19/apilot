@@ -18,24 +18,24 @@ pub async fn probe_list(state: State<'_, AppState>) -> Result<Vec<ProbeState>, A
 }
 
 /// probe.refresh_all：手动全量刷新（接口树底部计数行入口）。批量面走
-/// TaskRegistry 登记；状态经 `probe://status` 事件回流，本命令
+/// TaskRegistry 原子占用；状态经 `probe://status` 事件回流，本命令
 /// fire-and-forget 不等待全量完成。上一次全量刷新仍在途时静默吸收
-/// （在途轮即将回流全部状态，再触发无增益）；已完成的同键残留先解除
-/// 再登记（任务完成后条目不自动移除——不清理则第二次全量刷新被
-/// TASK_KEY_EXISTS 永久拒绝，入口表现成「只能点一次」）。
+/// （在途轮即将回流全部状态，再触发无增益）；已完成未清理的同键残留
+/// 在占用时直接覆盖（任务完成后条目不自动移除——不覆盖则第二次全量
+/// 刷新被 TASK_KEY_EXISTS 永久拒绝，入口表现成「只能点一次」）。
 #[tauri::command(rename = "probe.refresh_all")]
 pub async fn probe_refresh_all(state: State<'_, AppState>) -> Result<(), AppError> {
     let db = state.db.as_ref().map_err(Clone::clone)?;
     let key = crate::tasks::PROBE_REFRESH_ALL_TASK_KEY;
-    if state.tasks.is_running(key) {
-        return Ok(());
-    }
-    state.tasks.remove(key);
     let services = crate::infrastructure::service_repo::list_all(&db.pool).await?;
     let probe = state.probe.clone();
     let pool = db.pool.clone();
-    let _ = state.tasks.spawn(key, |token| async move {
+    // 原子占用：同键在途静默吸收，登记失败保留既有吞错语义（在途或
+    // shutdown 拒绝均不影响入口返回），debug 日志留排查线索
+    if let Err(err) = state.tasks.spawn_or_replace(key, |token| async move {
         probe.probe_all(&pool, services, &token).await;
-    });
+    }) {
+        tracing::debug!(key, code = %err.code, "probe refresh_all spawn rejected");
+    }
     Ok(())
 }

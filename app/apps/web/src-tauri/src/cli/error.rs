@@ -61,7 +61,7 @@ pub(crate) fn exit_code_for(code: &str) -> i32 {
         codes::SETTINGS_UNKNOWN_KEY
         | codes::SETTINGS_VALUE_TOO_LARGE
         | codes::SETTINGS_KEY_LIMIT_EXCEEDED
-        // 工作台写域（CLI 无写命令）
+        // 工作台写域（CLI 的写面仅工作流整图保存，不触接口编辑域）
         | codes::NAME_INVALID
         | codes::URL_INVALID
         | codes::CATEGORY_NOT_FOUND

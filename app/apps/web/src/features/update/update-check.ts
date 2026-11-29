@@ -3,9 +3,9 @@ import {
   discardStagedUpdate,
   listStagedUpdates,
   type CheckUpdatesResult,
-} from './ipc'
+} from '@/services/ipc'
 
-import { reportError } from './error-center'
+import { reportError } from '@/services/error-center'
 import { translate } from '@/i18n/core'
 import { toast } from '@workspace/ui/components'
 import { useAppStore } from '@/stores/app.store'
@@ -13,10 +13,9 @@ import { selectResolvedLocale, useSettingsStore } from '@/stores/settings.store'
 import { useUpdatePromptStore } from '@/stores/update-prompt.store'
 
 /**
- * 更新链路服务层：boot 扫场（就绪包续接 / 完成提示 / 安装失败反馈 / 自动
- * 检查）与流程反馈文案。用户发起的检查 / 下载 / 安装状态机在
- * features/update/use-update-flow.ts（单一事实源），本模块的反馈文案函数
- * 为两方共用（文案单点）。
+ * 更新链路的 boot 扫场（就绪包续接 / 完成提示 / 安装失败反馈 / 自动检查）
+ * 与流程反馈文案。用户发起的检查 / 下载 / 安装状态机在 use-update-flow.ts
+ * （单一事实源），本模块的反馈文案函数为两方共用（文案单点）。
  * boot 扫场是启动期一次性动作（setTimeout 后自跑，无组件生命周期），
  * 不属流程状态机。
  */
@@ -57,7 +56,7 @@ export function presentCheckToast(
               // 跳到关于页并开始同一下载（流程 store 为模块级单例，
               // 重复触发有在途区间保护；引用在回调内取，避免模块初始化环）
               useAppStore.getState().setSettingsOpen(true, 'about')
-              void import('@/features/update/use-update-flow').then(({ useUpdateFlow }) => {
+              void import('./use-update-flow').then(({ useUpdateFlow }) => {
                 void useUpdateFlow.getState().startDownload(result.latestVersion ?? undefined)
               })
             },
@@ -136,7 +135,7 @@ export function scheduleStartupUpdateSweep(): void {
       if (ready) {
         // 跨启动的就绪包与流程状态机对齐（弹窗请求仍由扫场发出）：
         // 用户点「稍后」后关于页即有等待重启横幅可重开弹窗
-        void import('@/features/update/use-update-flow').then(({ useUpdateFlow }) => {
+        void import('./use-update-flow').then(({ useUpdateFlow }) => {
           useUpdateFlow.getState().markReady(ready.version)
         })
         useUpdatePromptStore.getState().show(ready)

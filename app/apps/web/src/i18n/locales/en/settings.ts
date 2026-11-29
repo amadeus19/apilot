@@ -261,7 +261,7 @@ export const settings = {
   changelogV092Item1:
     'CLI body flags: apilot api run gains --body-file (request body read from a file) and --form / --form-file (form fields and file uploads); long bodies and file uploads no longer depend on terminal escaping.',
   changelogV092Item2:
-    'Agent skill: added PowerShell quoting guidance — prefer writing the request body to a file via --body-file so inline JSON double quotes are not stripped.',
+    'Agent skill: added PowerShell quoting guidance — pass inline JSON with double quotes outside and single quotes inside; write the body to a file via --body-file only when it is reused across runs.',
   changelogV092Item3:
     'Response snapshot window: the response body toolbar gains a "Float" action that pops the current response into a separate always-on-top window; content is editable with one-click JSON formatting, and position and size are remembered; the snapshot is a fixed copy of the moment it was popped and does not follow the main window.',
   changelogV092Item4:

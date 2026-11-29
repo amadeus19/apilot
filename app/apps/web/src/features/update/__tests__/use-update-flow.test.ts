@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useUpdateFlow } from '../use-update-flow'
+import { etaPresentation } from '../download-metrics'
 import { toast } from '@workspace/ui/components'
 import { registerExitFlusher } from '@/services/exit-flush'
 import { useSettingsStore } from '@/stores/settings.store'
@@ -309,6 +310,236 @@ describe('useUpdateFlow：下载与进度事件', () => {
     expect(useUpdateFlow.getState().stagedVersion).toBe('0.1.6')
     expect(useUpdatePromptStore.getState().pending).toMatchObject({ version: '0.1.6' })
     await run
+  })
+})
+
+describe('useUpdateFlow：下载停滞计时器', () => {
+  /** 停滞用例公共前置：连接中建立总大小基线，t=500 处一个下载事件把速度抬到 160_000
+   * （停滞计时器自 t=500 起算，触发点 t=5500） */
+  function seedDownloading(): void {
+    useUpdateFlow.setState({ phase: 'connecting' })
+    useUpdateFlow.getState().applyProgress({
+      stage: 'connecting',
+      received: 0,
+      total: 1_000_000,
+    })
+    vi.advanceTimersByTime(500)
+    useUpdateFlow.getState().applyProgress({
+      stage: 'downloading',
+      received: 200_000,
+      total: 1_000_000,
+    })
+  }
+
+  /** 清理钉断公共段：t=1000 处旧下载已按各落定路径离开后，重开新一轮下载。
+   * 新下载事件落在 t=1500（速度 240_000），t=5900 跨过旧触发点（5500）断言
+   * 速度未被误归零，t=6500 到达新触发点断言停滞照常归零 */
+  async function expectNewRoundUnaffected(): Promise<void> {
+    const nextGate = inFlightDownload()
+    void useUpdateFlow.getState().startDownload('0.1.6')
+    await vi.advanceTimersByTimeAsync(0)
+    useUpdateFlow.getState().applyProgress({
+      stage: 'connecting',
+      received: 0,
+      total: 1_000_000,
+    })
+    vi.advanceTimersByTime(500)
+    // 连接期基线后首个下载事件：差分 300_000 B / 0.5s = 600_000 B/s，平滑后 240_000
+    useUpdateFlow.getState().applyProgress({
+      stage: 'downloading',
+      received: 300_000,
+      total: 1_000_000,
+    })
+    expect(useUpdateFlow.getState().speed).toBe(240_000)
+    // 跨过旧计时器触发点：速度未被误归零
+    vi.advanceTimersByTime(4400)
+    expect(useUpdateFlow.getState().speed).toBe(240_000)
+    // 新计时器从新一轮事件重新起算：满 5 秒才归零
+    vi.advanceTimersByTime(600)
+    expect(useUpdateFlow.getState().speed).toBe(0)
+    // 收尾在途下载，避免悬挂协程跨用例
+    nextGate.reject(ipcError('CANCELLED'))
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  /** 落定清理断言：离开下载区间后无任何悬挂计时器（停滞计时器随落定清理） */
+  function expectNoPendingTimers(): void {
+    expect(vi.getTimerCount()).toBe(0)
+  }
+
+  it('下载中连续 5 秒无进度事件：速度归零、剩余时间隐藏，字节保持最后一次事件的值', () => {
+    vi.useFakeTimers()
+    seedDownloading()
+    expect(useUpdateFlow.getState().speed).toBe(160_000)
+
+    vi.advanceTimersByTime(4999)
+    expect(useUpdateFlow.getState().speed).toBe(160_000)
+    vi.advanceTimersByTime(1)
+    expect(useUpdateFlow.getState().phase).toBe('downloading')
+    expect(useUpdateFlow.getState().speed).toBe(0)
+    // 百分比与已下载大小的输入保持最后一次事件的值
+    expect(useUpdateFlow.getState().received).toBe(200_000)
+    expect(useUpdateFlow.getState().total).toBe(1_000_000)
+    // 速度归零后剩余时间随之隐藏
+    expect(etaPresentation(200_000, 1_000_000, 0)).toEqual({ kind: 'hidden' })
+    // 停滞后无后续事件：保持归零，不重复扰动
+    vi.advanceTimersByTime(10_000)
+    expect(useUpdateFlow.getState().speed).toBe(0)
+  })
+
+  it('停滞恢复：重新收到进度事件后速度与剩余时间重算，计时器重新起算', () => {
+    vi.useFakeTimers()
+    seedDownloading()
+    vi.advanceTimersByTime(5000)
+    expect(useUpdateFlow.getState().speed).toBe(0)
+    // 停滞持续到 t=10_500
+    vi.advanceTimersByTime(5000)
+
+    // 恢复事件：与上个样本差分 50_000 B / 10 s → 瞬时 5_000 B/s，平滑后 2_000
+    useUpdateFlow.getState().applyProgress({
+      stage: 'downloading',
+      received: 250_000,
+      total: 1_000_000,
+    })
+    expect(useUpdateFlow.getState().phase).toBe('downloading')
+    expect(useUpdateFlow.getState().speed).toBe(2000)
+    expect(useUpdateFlow.getState().received).toBe(250_000)
+    expect(etaPresentation(250_000, 1_000_000, 2000).kind).not.toBe('hidden')
+
+    // 计时器从恢复点重新起算：满 5 秒才重新归零
+    vi.advanceTimersByTime(4999)
+    expect(useUpdateFlow.getState().speed).toBe(2000)
+    vi.advanceTimersByTime(1)
+    expect(useUpdateFlow.getState().speed).toBe(0)
+  })
+
+  it('停滞计时器到点已不在下载中：不动状态', () => {
+    vi.useFakeTimers()
+    seedDownloading()
+    // 播种离开下载中的状态（保留非零速度与独立字节），验证到点不写状态
+    useUpdateFlow.setState({ phase: 'ready', speed: 123_456, received: 555 })
+    vi.advanceTimersByTime(6000)
+    expect(useUpdateFlow.getState().phase).toBe('ready')
+    expect(useUpdateFlow.getState().speed).toBe(123_456)
+    expect(useUpdateFlow.getState().received).toBe(555)
+  })
+
+  it('流程重置清理停滞计时器：重置后新一轮下载不被旧计时器归零', async () => {
+    vi.useFakeTimers()
+    inFlightDownload()
+    void useUpdateFlow.getState().startDownload('0.1.6')
+    await vi.advanceTimersByTimeAsync(0)
+    seedDownloading()
+    // t=1000 处重置离开下载区间
+    vi.advanceTimersByTime(500)
+    useUpdateFlow.getState().reset()
+    expect(useUpdateFlow.getState().phase).toBe('idle')
+    expectNoPendingTimers()
+
+    await expectNewRoundUnaffected()
+  })
+
+  it('下载失败落定清理停滞计时器：重试不被旧计时器归零', async () => {
+    vi.useFakeTimers()
+    const gate = inFlightDownload()
+    void useUpdateFlow.getState().startDownload('0.1.6')
+    await vi.advanceTimersByTimeAsync(0)
+    seedDownloading()
+    // t=1000 处下载命令失败落定
+    vi.advanceTimersByTime(500)
+    gate.reject(ipcError('UPDATE_SOURCE_RETRIES_EXHAUSTED'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(useUpdateFlow.getState().phase).toBe('failed_download')
+    expectNoPendingTimers()
+
+    await expectNewRoundUnaffected()
+  })
+
+  it('取消落定清理停滞计时器：重新下载不被旧计时器归零', async () => {
+    vi.useFakeTimers()
+    const gate = inFlightDownload()
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === 'download_update') return gate.promise
+      if (cmd === 'cancel_update_download') return Promise.resolve(true)
+      return Promise.resolve(undefined)
+    })
+    void useUpdateFlow.getState().startDownload('0.1.6')
+    await vi.advanceTimersByTimeAsync(0)
+    seedDownloading()
+    // t=1000 处发出取消信号，下载命令以 CANCELLED 失败落定
+    vi.advanceTimersByTime(500)
+    await useUpdateFlow.getState().cancelDownload()
+    gate.reject(ipcError('CANCELLED'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(useUpdateFlow.getState().phase).toBe('cancelled')
+    expectNoPendingTimers()
+
+    await expectNewRoundUnaffected()
+  })
+
+  it('取消竞态直接落定清理停滞计时器：重新下载不被旧计时器归零', async () => {
+    vi.useFakeTimers()
+    const gate = inFlightDownload()
+    void useUpdateFlow.getState().startDownload('0.1.6')
+    await vi.advanceTimersByTimeAsync(0)
+    seedDownloading()
+    // t=1000 处取消命令返回 false：直接落已取消态
+    vi.advanceTimersByTime(500)
+    await useUpdateFlow.getState().cancelDownload()
+    expect(useUpdateFlow.getState().phase).toBe('cancelled')
+    expectNoPendingTimers()
+    gate.reject(ipcError('CANCELLED'))
+    await vi.advanceTimersByTimeAsync(0)
+
+    await expectNewRoundUnaffected()
+  })
+
+  it('下载成功就绪清理停滞计时器：就绪后新一轮下载不被旧计时器归零', async () => {
+    vi.useFakeTimers()
+    const gate = inFlightDownload()
+    void useUpdateFlow.getState().startDownload('0.1.6')
+    await vi.advanceTimersByTimeAsync(0)
+    seedDownloading()
+    // t=1000 处字节收齐进入校验准备，下载命令随即成功返回
+    vi.advanceTimersByTime(500)
+    useUpdateFlow.getState().applyProgress({
+      stage: 'verifying',
+      received: 1_000_000,
+      total: 1_000_000,
+    })
+    gate.resolve({ version: '0.1.6' })
+    await vi.advanceTimersByTimeAsync(0)
+    // 最短可见 2 秒后落就绪（t=3000，早于旧触发点 5500）
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(useUpdateFlow.getState().phase).toBe('ready')
+    expectNoPendingTimers()
+
+    await expectNewRoundUnaffected()
+  })
+
+  it('非下载态收到事件不启动停滞计时器：状态不被扰动', () => {
+    vi.useFakeTimers()
+    // 闲置态的迟到下载事件被忽略：字节不落库
+    useUpdateFlow.getState().applyProgress({
+      stage: 'downloading',
+      received: 100,
+      total: 1_000,
+    })
+    expect(useUpdateFlow.getState().phase).toBe('idle')
+    expect(useUpdateFlow.getState().received).toBe(0)
+
+    // 连接中只对齐基线，不起算停滞计时器：推进 6 秒无扰动
+    useUpdateFlow.setState({ phase: 'connecting' })
+    useUpdateFlow.getState().applyProgress({
+      stage: 'connecting',
+      received: 0,
+      total: 1_000_000,
+    })
+    vi.advanceTimersByTime(6000)
+    expect(useUpdateFlow.getState().phase).toBe('connecting')
+    expect(useUpdateFlow.getState().received).toBe(0)
+    expect(useUpdateFlow.getState().total).toBe(1_000_000)
+    expect(useUpdateFlow.getState().speed).toBe(0)
   })
 })
 

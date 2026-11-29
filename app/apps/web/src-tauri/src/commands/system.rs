@@ -66,24 +66,17 @@ pub async fn download_update(
         .as_ref()
         .ok()
         .and_then(|db| db.cache.snapshot().get("updateSource").cloned());
-    // 重复发起拒绝（单例键）；完成后未清理的残留条目先解除（remove 仅用于
-    // 已结束条目的清理纪律，与同步拉取链路同款）
-    if state.tasks.is_running(UPDATE_DOWNLOAD_TASK_KEY) {
-        return Err(AppError::new(
-            crate::error::codes::TASK_KEY_EXISTS,
-            "an update download is already in progress",
-        ));
-    }
-    state.tasks.remove(UPDATE_DOWNLOAD_TASK_KEY);
     // 进度事件出口：AppHandle 装配为闭包注入服务层（分层纪律：服务层不触
     // Tauri；事件权限已含在 core:default）
     let sink = crate::services::send::sse_event_sink(app.clone());
     let (tx, rx) = tokio::sync::oneshot::channel::<
         Result<crate::services::update_source::StagedUpdateInfo, AppError>,
     >();
+    // 原子占用（单例键）：同键在途拒绝重复发起（错误对象与既有文案一致）；
+    // 完成后未清理的残留条目直接覆盖，可再次发起
     state
         .tasks
-        .spawn(UPDATE_DOWNLOAD_TASK_KEY, move |token| async move {
+        .spawn_or_replace(UPDATE_DOWNLOAD_TASK_KEY, move |token| async move {
             let outcome = crate::services::update_source::download_update(
                 update_source.as_ref(),
                 Some(&sink),
@@ -91,6 +84,16 @@ pub async fn download_update(
             )
             .await;
             let _ = tx.send(outcome);
+        })
+        .map_err(|err| {
+            if err.code == crate::error::codes::TASK_KEY_EXISTS {
+                AppError::new(
+                    crate::error::codes::TASK_KEY_EXISTS,
+                    "an update download is already in progress",
+                )
+            } else {
+                err
+            }
         })?;
     let result = rx
         .await

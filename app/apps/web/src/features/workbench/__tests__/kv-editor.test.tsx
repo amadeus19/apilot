@@ -407,6 +407,39 @@ describe('表头列几何（与内容行共享同一套固定段宽度）', () =
   })
 })
 
+describe('窄列横向滚动兜底（jsdom 量不出宽度，只钉结构；观感归实机确认）', () => {
+  it('表格内容包裹于可横向滚动容器（列宽充足时 overflow 不产生滚动条）', () => {
+    render(<KvEditor json='[{"name":"a","value":"1"}]' onChange={vi.fn()} />)
+    expect(screen.getByTestId('kv-table-scroll')).toHaveClass('overflow-x-auto')
+  })
+
+  it('值列与说明列保最小可读下限：列头与行内输入共用 min-w-24（不压缩到重叠）', () => {
+    render(
+      <KvEditor
+        json='[{"name":"a","value":"1"}]'
+        onChange={vi.fn()}
+        allowedTypes={PARAM_ROW_TYPES}
+      />,
+    )
+    expect(screen.getByText('参数值')).toHaveClass('min-w-24')
+    expect(screen.getByText('说明')).toHaveClass('min-w-24')
+    expect(screen.getByLabelText('参数值 1')).toHaveClass('min-w-24')
+    expect(screen.getByLabelText('说明 1')).toHaveClass('min-w-24')
+  })
+
+  it('file 行值格同样保最小可读下限；文件名截断约束保持不变', () => {
+    render(
+      <ControlledKvEditor
+        initialJson='[{"name":"attach","value":"C:\\file\\a.png","type":"file"}]'
+        allowedTypes={FORM_DATA_ROW_TYPES}
+      />,
+    )
+    const fileCell = screen.getByTestId('kv-pick-file').parentElement as HTMLElement
+    expect(fileCell).toHaveClass('min-w-24')
+    expect(screen.getByTestId('kv-file-name')).toHaveClass('min-w-0', 'truncate')
+  })
+})
+
 describe('占位行（尾部待输入行：转正加行、不可移除）', () => {
   it('数据为空默认渲染一行占位行（替代空态与「添加」钮）；参数名输入即转正', async () => {
     const onChange = vi.fn()

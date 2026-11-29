@@ -45,6 +45,58 @@
       }
     },
     {
+      "id": "project.list.ok",
+      "command": "project list",
+      "args": ["--json"],
+      "envelope": "data",
+      "exit": 0,
+      "shape": {
+        "type": "object",
+        "keys": {
+          "success": { "const": true },
+          "data": {
+            "type": "object",
+            "keys": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "keys": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "baseUrl": { "type": "string", "nullable": true },
+                    "isCurrent": { "type": "boolean" }
+                  }
+                }
+              },
+              "currentId": { "type": "string", "nullable": true }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "project.list.workspaceMissing",
+      "command": "project list",
+      "args": ["--workspace", "不存在的空间", "--json"],
+      "envelope": "error",
+      "exit": 2,
+      "shape": {
+        "type": "object",
+        "keys": {
+          "success": { "const": false },
+          "error": {
+            "type": "object",
+            "keys": {
+              "code": { "const": "INVALID_ARGUMENT" },
+              "message": { "type": "string" },
+              "details": { "type": "null" }
+            }
+          }
+        }
+      }
+    },
+    {
       "id": "api.list.ok",
       "command": "api list",
       "args": ["--json"],
@@ -416,6 +468,150 @@
             "type": "object",
             "keys": {
               "code": { "const": "WORKFLOW_NOT_FOUND" },
+              "message": { "type": "string" },
+              "details": { "type": "null" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "workflow.save.ok",
+      "command": "workflow save",
+      "args": ["{WF_SENSITIVE_ID}", "--file", "{WF_SAVE_FILE}", "--json"],
+      "envelope": "data",
+      "exit": 0,
+      "shape": {
+        "type": "object",
+        "keys": {
+          "success": { "const": true },
+          "data": {
+            "type": "object",
+            "keys": {
+              "id": { "type": "string" },
+              "workspaceId": { "type": "string" },
+              "name": { "type": "string" },
+              "graph": {
+                "type": "object",
+                "keys": {
+                  "schemaVersion": { "type": "number" },
+                  "nodes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "keys": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string" },
+                        "position": {
+                          "type": "object",
+                          "keys": {
+                            "x": { "type": "number" },
+                            "y": { "type": "number" }
+                          }
+                        },
+                        "config": { "type": "any" }
+                      }
+                    }
+                  },
+                  "edges": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "keys": {
+                        "id": { "type": "string" },
+                        "source": { "type": "string" },
+                        "target": { "type": "string" },
+                        "label": { "type": "string", "nullable": true }
+                      }
+                    }
+                  }
+                }
+              },
+              "groupId": { "type": "string", "nullable": true },
+              "createdAt": { "type": "string" },
+              "updatedAt": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "workflow.save.notFound",
+      "command": "workflow save",
+      "args": ["{WF_MISSING_ID}", "--file", "{WF_SAVE_FILE}", "--json"],
+      "envelope": "error",
+      "exit": 3,
+      "shape": {
+        "type": "object",
+        "keys": {
+          "success": { "const": false },
+          "error": {
+            "type": "object",
+            "keys": {
+              "code": { "const": "WORKFLOW_NOT_FOUND" },
+              "message": { "type": "string" },
+              "details": { "type": "null" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "workflow.save.maskedLiteral",
+      "command": "workflow save",
+      "args": ["{WF_SENSITIVE_ID}", "--file", "{WF_SAVE_MASKED_FILE}", "--json"],
+      "envelope": "error",
+      "exit": 2,
+      "shape": {
+        "type": "object",
+        "keys": {
+          "success": { "const": false },
+          "error": {
+            "type": "object",
+            "keys": {
+              "code": { "const": "INVALID_ARGUMENT" },
+              "message": { "type": "string" },
+              "details": { "type": "null" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "workflow.save.invalidGraph",
+      "command": "workflow save",
+      "args": ["{WF_SENSITIVE_ID}", "--file", "{WF_SAVE_BAD_FILE}", "--json"],
+      "envelope": "error",
+      "exit": 2,
+      "shape": {
+        "type": "object",
+        "keys": {
+          "success": { "const": false },
+          "error": {
+            "type": "object",
+            "keys": {
+              "code": { "const": "INVALID_ARGUMENT" },
+              "message": { "type": "string" },
+              "details": { "type": "null" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "workflow.save.fileUnreadable",
+      "command": "workflow save",
+      "args": ["{WF_SENSITIVE_ID}", "--file", "{WF_SAVE_MISSING_FILE}", "--json"],
+      "envelope": "error",
+      "exit": 2,
+      "shape": {
+        "type": "object",
+        "keys": {
+          "success": { "const": false },
+          "error": {
+            "type": "object",
+            "keys": {
+              "code": { "const": "INVALID_ARGUMENT" },
               "message": { "type": "string" },
               "details": { "type": "null" }
             }

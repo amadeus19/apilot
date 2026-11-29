@@ -129,4 +129,51 @@ test.describe('Phase 1 App Shell E2E', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toBeHidden()
   })
+
+  test('场景五：reduced-motion——弹窗降级开合（位移缩放归零、卸载时机不变）', async ({
+    appPage,
+  }) => {
+    const page = appPage
+    // 读取弹窗内容元素的入场缩放变量（@property 注册值，类挂上即生效，与动画进度无关）
+    const contentScale = () =>
+      page
+        .locator('[data-slot="dialog-content"]')
+        .evaluate((el) => getComputedStyle(el).getPropertyValue('--tw-enter-scale').trim())
+
+    // 基线段：模拟「未开启减少动态效果」，zoom-in-95 生效（变量偏离中性值 1）——
+    // 现有动效表现未被降级规则触碰
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await expect.poll(contentScale).not.toBe('1')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+
+    // 降级段：系统开启减少动态效果——globals.css 的顶层降级规则覆盖
+    // utilities layer 的 zoom-in-95，缩放变量归位为 1（淡入淡出保留、
+    // 动画本身仍在运行：Base UI 等动画结束才卸载弹层，不能让动画消失）
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    try {
+      await page.getByRole('button', { name: '设置', exact: true }).click()
+      await expect(dialog).toBeVisible()
+      await expect.poll(contentScale).toBe('1')
+      // 降级后弹窗可交互（组别导航切换照常）
+      await dialog.getByRole('button', { name: /备份/ }).click()
+      await expect(dialog.getByRole('button', { name: '导出备份', exact: true })).toBeVisible()
+      // Esc 关闭后遮罩随卸载彻底移除（动画结束事件未被降级破坏，无残留遮罩）；
+      // 断言不存在而非仅隐藏，防「卡在退出动画」的假阴性
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(page.locator('[data-slot="dialog-overlay"]')).toHaveCount(0)
+      // 关得掉还能再开：卸载真实发生而非弹层滞留
+      await page.getByRole('button', { name: '设置', exact: true }).click()
+      await expect(dialog).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+    } finally {
+      // 共享页面：还原媒体特性模拟，防污染同 worker 的其他场景
+      await page.emulateMedia({ reducedMotion: null })
+    }
+  })
 })

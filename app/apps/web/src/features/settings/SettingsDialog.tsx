@@ -148,7 +148,7 @@ export function SettingsDialog() {
         </DialogHeader>
 
         <div className="flex min-h-0 flex-1">
-          {/* 左侧图标导航：w-52，组名 + 描述两行 */}
+          {/* 左侧图标导航：w-52，组名在上、描述在下，过长时换行 */}
           <nav
             aria-label={t('settings.title')}
             className="w-52 shrink-0 overflow-y-auto border-r bg-sidebar p-2"
@@ -172,8 +172,8 @@ export function SettingsDialog() {
                 >
                   <Icon className="size-4 shrink-0" />
                   <span className="min-w-0">
-                    <span className="block truncate text-sm leading-5">{t(nav.labelKey)}</span>
-                    <span className="block truncate text-xs leading-4 opacity-70">
+                    <span className="block text-sm leading-5 break-words">{t(nav.labelKey)}</span>
+                    <span className="block text-xs leading-4 break-words opacity-70">
                       {t(nav.descriptionKey)}
                     </span>
                   </span>

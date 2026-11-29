@@ -243,7 +243,7 @@ export const settings = {
   changelogV092Item1:
     'CLI 请求体旗标：apilot api run 新增 --body-file（请求体取自文件）与 --form / --form-file（表单字段与文件上传），长请求体与文件上传不再依赖终端转义。',
   changelogV092Item2:
-    'Agent skill：补充 PowerShell 引号指引——请求体优先写入文件走 --body-file，避免内联 JSON 的双引号被剥离。',
+    'Agent skill：补充 PowerShell 引号指引——内联 JSON 外层用双引号、内层用单引号直接传，需要重复利用的请求体才写入文件走 --body-file。',
   changelogV092Item3:
     '响应快照窗：响应 Body 工具栏新增「悬浮」，把当前响应弹成独立置顶小窗；内容可编辑、可一键格式化 JSON，位置大小可记忆；快照为弹出时的定格副本，不随主窗口变化。',
   changelogV092Item4:

@@ -6,7 +6,7 @@
 //! （元路径 `--help` / `--version` / 裸调用属人类帮助面，不受此约束）。
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use app_lib::app_context::AppContext;
@@ -149,14 +149,14 @@ async fn help_lists_commands_and_json_flag() {
     }
     let project_help = run_cli(&["project", "--help"], &dir);
     assert_eq!(exit_code(&project_help), 0);
-    assert!(
-        stdout(&project_help).contains("info"),
-        "project --help 缺 info"
-    );
+    let project_text = stdout(&project_help);
+    for needle in ["info", "list"] {
+        assert!(project_text.contains(needle), "project --help 缺 {needle}");
+    }
     let workflow_help = run_cli(&["workflow", "--help"], &dir);
     assert_eq!(exit_code(&workflow_help), 0);
     let workflow_text = stdout(&workflow_help);
-    for needle in ["list", "get", "validate", "run"] {
+    for needle in ["list", "get", "save", "validate", "run"] {
         assert!(
             workflow_text.contains(needle),
             "workflow --help 缺 {needle}"
@@ -1510,6 +1510,348 @@ async fn workflow_run_not_executable_lists_issues() {
     assert_eq!(exit_code(&out), 3);
 }
 
+// —— workflow save（写命令：整图保存 + 掩码闸门 + 空间闸门）——
+
+#[tokio::test]
+async fn workflow_save_writes_file_graph_back_and_roundtrips() {
+    let server = demo_server::spawn_ephemeral().await.unwrap();
+    let dir = seeded_workflow_dir("wf-save", &server.base_url()).await;
+    let payload = temp_dir("wf-save-payload");
+
+    // `workflow get` 取图 → 改一个 body 覆写 → 整图对象写回
+    let out = run_cli(&["workflow", "get", "wf_login", "--json"], &dir);
+    assert_eq!(exit_code(&out), 0);
+    let value = assert_stdout_is_json_or_empty(&out).expect("应有 JSON 输出");
+    let mut graph = value["data"]["graph"].clone();
+    graph["nodes"][1]["config"]["body"] =
+        serde_json::json!("{\"username\":\"admin\",\"password\":\"changed\"}");
+    let graph_file = payload.join("graph.json");
+    std::fs::write(&graph_file, serde_json::to_string(&graph).unwrap()).unwrap();
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_login",
+            "--file",
+            &graph_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 0);
+    let value = assert_stdout_is_json_or_empty(&out).expect("应有 JSON 输出");
+    assert_eq!(value["success"], serde_json::Value::Bool(true));
+    assert_eq!(value["data"]["id"], "wf_login");
+    assert!(
+        value["data"]["graph"]["nodes"].is_array(),
+        "data 包络与 workflow get 同构（契约形态）"
+    );
+
+    // 修改已生效：重新 get 看到 body 覆写变化
+    let out = run_cli(&["workflow", "get", "wf_login", "--json"], &dir);
+    assert_eq!(exit_code(&out), 0);
+    let value = assert_stdout_is_json_or_empty(&out).expect("应有 JSON 输出");
+    assert_eq!(
+        value["data"]["graph"]["nodes"][1]["config"]["body"],
+        "{\"username\":\"admin\",\"password\":\"changed\"}",
+        "保存的 body 覆写已写回"
+    );
+}
+
+/// 保存接受的两种文件形态与掩码闸门：`workflow get` 完整输出（data 包络）
+/// 直接保存成功；默认脱敏输出（敏感行带 `***`）被闸门拒绝并提示
+/// `--show-secrets`；`--show-secrets` 取图再保存成功；非敏感行的
+/// `***` 字面值不误伤。
+#[tokio::test]
+async fn workflow_save_accepts_get_envelope_and_gates_masked_rows() {
+    let server = demo_server::spawn_ephemeral().await.unwrap();
+    let dir = seeded_workflow_dir("wf-save-gate", &server.base_url()).await;
+    let payload = temp_dir("wf-save-gate-payload");
+
+    // 默认 get 的输出（含掩码行）整体入文件保存 → 掩码闸门拒绝（exit 2）
+    let out = run_cli(&["workflow", "get", "wf_sensitive", "--json"], &dir);
+    assert_eq!(exit_code(&out), 0);
+    let masked_file = payload.join("masked-envelope.json");
+    std::fs::write(&masked_file, stdout(&out)).unwrap();
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_sensitive",
+            "--file",
+            &masked_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 2);
+    let value = assert_stdout_is_json_or_empty(&out).expect("错误包络在 stdout");
+    assert_eq!(value["error"]["code"], "INVALID_ARGUMENT");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--show-secrets"),
+        "错误信息提示用 --show-secrets 重新获取: {}",
+        value["error"]["message"]
+    );
+
+    // `--show-secrets` 取图再保存：明文图整图写回成功
+    let out = run_cli(
+        &[
+            "workflow",
+            "get",
+            "wf_sensitive",
+            "--show-secrets",
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 0);
+    let revealed_file = payload.join("revealed-envelope.json");
+    std::fs::write(&revealed_file, stdout(&out)).unwrap();
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_sensitive",
+            "--file",
+            &revealed_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 0);
+
+    // data 对象形态（jq 取 .data 的产物）：取其 graph 字段，保存成功
+    let envelope: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&revealed_file).unwrap()).unwrap();
+    let data_file = payload.join("data-object.json");
+    std::fs::write(
+        &data_file,
+        serde_json::to_string(&envelope["data"]).unwrap(),
+    )
+    .unwrap();
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_sensitive",
+            "--file",
+            &data_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 0, "data 对象形态取 graph 保存成功");
+
+    // 非敏感行的值恰为 `***`：不误伤（敏感行明文照常保存）
+    let plain_accept = serde_json::json!({
+        "schemaVersion": 1,
+        "nodes": [
+            { "id": "start", "name": "", "position": {"x": 0.0, "y": 0.0}, "config": {"type": "start"} },
+            { "id": "n0", "name": "调用", "position": {"x": 1.0, "y": 0.0},
+              "config": { "type": "request", "endpointKey": "GET /auth/me",
+                "query": [
+                  {"name": "Authorization", "value": "Bearer plain-credential"},
+                  {"name": "Accept", "value": "***"}
+                ] } },
+            { "id": "end", "name": "", "position": {"x": 2.0, "y": 0.0}, "config": {"type": "end"} }
+        ],
+        "edges": [
+            {"id": "e0", "source": "start", "target": "n0", "label": null},
+            {"id": "e1", "source": "n0", "target": "end", "label": null}
+        ]
+    })
+    .to_string();
+    let plain_file = payload.join("plain-accept.json");
+    std::fs::write(&plain_file, plain_accept).unwrap();
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_sensitive",
+            "--file",
+            &plain_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 0, "非敏感行的 *** 不误伤");
+}
+
+/// `--file` 文件语义错误矩阵（沿 `--body-file` 口径）：不存在、目录、
+/// 非 UTF-8、超 16 MiB 上限均 exit 2 且错误信息含路径；非法 JSON 与
+/// 非工作流图 exit 2；BOM 剥除后照常保存。
+#[tokio::test]
+async fn workflow_save_rejects_unreadable_oversized_and_invalid_files() {
+    let server = demo_server::spawn_ephemeral().await.unwrap();
+    let dir = seeded_workflow_dir("wf-save-files", &server.base_url()).await;
+    let payload = temp_dir("wf-save-files-payload");
+    let valid_graph = serde_json::json!({
+        "schemaVersion": 1,
+        "nodes": [
+            { "id": "start", "name": "", "position": {"x": 0.0, "y": 0.0}, "config": {"type": "start"} },
+            { "id": "end", "name": "", "position": {"x": 1.0, "y": 0.0}, "config": {"type": "end"} }
+        ],
+        "edges": [{ "id": "e0", "source": "start", "target": "end", "label": null }]
+    })
+    .to_string();
+    let run_save = |path: &str| {
+        run_cli(
+            &["workflow", "save", "wf_login", "--file", path, "--json"],
+            &dir,
+        )
+    };
+
+    // 不存在：exit 2 且错误信息含路径
+    let missing = payload.join("nope.json");
+    let out = run_save(&missing.to_string_lossy());
+    assert_eq!(exit_code(&out), 2);
+    let value = assert_stdout_is_json_or_empty(&out).expect("错误包络在 stdout");
+    assert_eq!(value["error"]["code"], "INVALID_ARGUMENT");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("nope.json"),
+        "错误信息含路径: {}",
+        value["error"]["message"]
+    );
+
+    // 目录不是常规文件：exit 2 且错误信息含路径
+    let out = run_save(&payload.to_string_lossy());
+    assert_eq!(exit_code(&out), 2);
+
+    // 非 UTF-8 字节：exit 2 且错误信息含路径
+    let binary = payload.join("binary.json");
+    std::fs::write(&binary, [0xFF, 0xFE, 0x00, 0x01]).unwrap();
+    let out = run_save(&binary.to_string_lossy());
+    assert_eq!(exit_code(&out), 2);
+    let value = assert_stdout_is_json_or_empty(&out).expect("错误包络在 stdout");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("binary.json"),
+        "错误信息含路径: {}",
+        value["error"]["message"]
+    );
+
+    // 超大小上限（16 MiB）：exit 2（稀疏文件零成本构造超限逻辑长度）
+    let big = payload.join("big.bin");
+    let file = std::fs::File::create(&big).unwrap();
+    file.set_len(16 * 1024 * 1024 + 1).unwrap();
+    drop(file);
+    let out = run_save(&big.to_string_lossy());
+    assert_eq!(exit_code(&out), 2);
+    let value = assert_stdout_is_json_or_empty(&out).expect("错误包络在 stdout");
+    assert_eq!(value["error"]["code"], "INVALID_ARGUMENT");
+
+    // 非法 JSON：exit 2
+    let not_json = payload.join("not-json.txt");
+    std::fs::write(&not_json, "not json").unwrap();
+    let out = run_save(&not_json.to_string_lossy());
+    assert_eq!(exit_code(&out), 2);
+
+    // 合法 JSON 但不是工作流图：exit 2
+    let not_graph = payload.join("not-graph.json");
+    std::fs::write(&not_graph, "[1,2,3]").unwrap();
+    let out = run_save(&not_graph.to_string_lossy());
+    assert_eq!(exit_code(&out), 2);
+    let value = assert_stdout_is_json_or_empty(&out).expect("错误包络在 stdout");
+    assert_eq!(value["error"]["code"], "INVALID_ARGUMENT");
+
+    // BOM 剥除：PowerShell 风格 UTF8 写出（带 BOM）照常保存
+    let bom = payload.join("bom.json");
+    std::fs::write(&bom, format!("\u{feff}{valid_graph}")).unwrap();
+    let out = run_save(&bom.to_string_lossy());
+    assert_eq!(exit_code(&out), 0, "BOM 剥除后照常保存");
+}
+
+/// 空间闸门：保存与 get 同一作用域语义——`--workspace` 指定空间不含该 id
+/// 报与 get 相同的 `WORKFLOW_NOT_FOUND`（exit 3）；指定空间不存在报
+/// `INVALID_ARGUMENT`（exit 2）；缺省按当前空间保存成功。
+#[tokio::test]
+async fn workflow_save_honors_workspace_scope() {
+    let server = demo_server::spawn_ephemeral().await.unwrap();
+    let dir = seeded_workflow_dir("wf-save-ws", &server.base_url()).await;
+    // 种第二空间（跨空间保存靶）
+    let ctx = AppContext::new(dir.clone()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO workspaces (id, name, base_url, auth, sort_order, created_at, updated_at) \
+         VALUES ('w-other', '他空间', NULL, NULL, 1, \
+         strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+    )
+    .execute(&ctx.db.pool)
+    .await
+    .unwrap();
+    ctx.db.pool.close().await;
+
+    let payload = temp_dir("wf-save-ws-payload");
+    let graph = serde_json::json!({
+        "schemaVersion": 1,
+        "nodes": [
+            { "id": "start", "name": "", "position": {"x": 0.0, "y": 0.0}, "config": {"type": "start"} },
+            { "id": "end", "name": "", "position": {"x": 1.0, "y": 0.0}, "config": {"type": "end"} }
+        ],
+        "edges": [{ "id": "e0", "source": "start", "target": "end", "label": null }]
+    })
+    .to_string();
+    let graph_file = payload.join("graph.json");
+    std::fs::write(&graph_file, graph).unwrap();
+
+    // 指定空间不含该 id：与 get 相同的不存在错误（exit 3）
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_login",
+            "--workspace",
+            "他空间",
+            "--file",
+            &graph_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 3);
+    let value = assert_stdout_is_json_or_empty(&out).expect("错误包络在 stdout");
+    assert_eq!(value["error"]["code"], "WORKFLOW_NOT_FOUND");
+
+    // 指定空间不存在：INVALID_ARGUMENT（exit 2）
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_login",
+            "--workspace",
+            "不存在的空间",
+            "--file",
+            &graph_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 2);
+    let value = assert_stdout_is_json_or_empty(&out).expect("错误包络在 stdout");
+    assert_eq!(value["error"]["code"], "INVALID_ARGUMENT");
+
+    // 缺省＝当前空间：保存成功
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_login",
+            "--file",
+            &graph_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 0);
+}
+
 #[tokio::test]
 async fn project_info_counts_workflows() {
     let server = demo_server::spawn_ephemeral().await.unwrap();
@@ -1661,6 +2003,96 @@ async fn workspace_flag_missing_reports_invalid_argument_without_leakage() {
     // 失败后缺省路径仍然完好（参数解析不产生副作用）
     let out = run_cli(&["api", "list", "--json"], &dir);
     assert_eq!(exit_code(&out), 0);
+}
+
+/// `project list`：全部工作空间清单（排序序，当前空间带标记），清单与
+/// 「是否当前」标记不随 `--workspace` 变化；条目无 `auth` 字段；`--workspace`
+/// 不匹配报既有用法错误；Human 表格当前行带 `*` 标记。
+#[tokio::test]
+async fn project_list_json_items_and_current_marker() {
+    let dir = seeded_two_workspace_dir("project-list").await;
+
+    // JSON：两空间按排序序，形状与定案一致；条目键集不含 auth
+    let out = run_cli(&["project", "list", "--json"], &dir);
+    assert_eq!(exit_code(&out), 0);
+    let value = assert_stdout_is_json_or_empty(&out).expect("应有 JSON 输出");
+    assert_eq!(value["success"], serde_json::Value::Bool(true));
+    let items = value["data"]["items"].as_array().expect("items 数组");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["name"], "默认工作空间");
+    assert_eq!(items[1]["id"], "w-line");
+    assert_eq!(items[1]["name"], "流水线空间");
+    assert_eq!(items[0]["isCurrent"], serde_json::Value::Bool(true));
+    assert_eq!(items[1]["isCurrent"], serde_json::Value::Bool(false));
+    assert_eq!(value["data"]["currentId"], items[0]["id"]);
+    let item_keys: std::collections::BTreeSet<&str> = items[0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        item_keys,
+        ["baseUrl", "id", "isCurrent", "name"]
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>(),
+        "条目键集恰为四字段，无 auth"
+    );
+
+    // 指定 `--workspace`：清单内容与当前标记不随目标变化
+    let out = run_cli(
+        &["--workspace", "流水线空间", "project", "list", "--json"],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 0);
+    let value = assert_stdout_is_json_or_empty(&out).expect("应有 JSON 输出");
+    let items = value["data"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(
+        items[0]["isCurrent"],
+        serde_json::Value::Bool(true),
+        "标记的仍是应用的当前空间"
+    );
+    assert_eq!(value["data"]["currentId"], items[0]["id"]);
+
+    // `--workspace` 不匹配：exit 2 用法错误
+    let out = run_cli(
+        &["project", "list", "--workspace", "不存在的空间", "--json"],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 2);
+    let value = assert_stdout_is_json_or_empty(&out).expect("错误包络在 stdout");
+    assert_eq!(value["error"]["code"], "INVALID_ARGUMENT");
+
+    // Human：表格含当前空间的 `*` 标记，非当前行不带
+    let out = run_cli(&["project", "list"], &dir);
+    assert_eq!(exit_code(&out), 0);
+    let text = stdout(&out);
+    for needle in [
+        "ID",
+        "NAME",
+        "BASE_URL",
+        "CURRENT",
+        "默认工作空间",
+        "流水线空间",
+    ] {
+        assert!(text.contains(needle), "缺 {needle}: {text}");
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "Human＝表头＋两数据行：{text}");
+    let current_line = lines
+        .iter()
+        .find(|line| line.contains("默认工作空间"))
+        .expect("默认空间行在");
+    assert!(
+        current_line.contains('*'),
+        "当前空间行带标记: {current_line}"
+    );
+    let other_line = lines
+        .iter()
+        .find(|line| line.contains("流水线空间"))
+        .expect("流水线空间行在");
+    assert!(!other_line.contains('*'), "非当前行不带标记: {other_line}");
 }
 
 // —— 契约夹具数据驱动 E2E（`tests/fixtures/cli/contract.json`）——
@@ -1847,9 +2279,53 @@ fn shape_comparator_enforces_exact_key_set_and_markers() {
     );
 }
 
-/// 夹具占位符的种子上下文（与 `seeded_contract_dir` 的种子同步）。
-fn contract_placeholders() -> BTreeMap<String, String> {
-    [
+/// `workflow save` 夹具条目的掩码字面量图（与 `sensitive_override_graph`
+/// 同构，凭据行值换成展示掩码——掩码闸门拒绝靶）。
+fn masked_override_graph() -> String {
+    serde_json::json!({
+        "schemaVersion": 1,
+        "nodes": [
+            { "id": "start", "name": "", "position": {"x": 0.0, "y": 0.0}, "config": {"type": "start"} },
+            { "id": "n0", "name": "调用", "position": {"x": 1.0, "y": 0.0},
+              "config": { "type": "request", "endpointKey": "GET /auth/me",
+                "query": [
+                  {"name": "Authorization", "value": "***"},
+                  {"name": "Accept", "value": "application/json"}
+                ] } },
+            { "id": "end", "name": "", "position": {"x": 2.0, "y": 0.0}, "config": {"type": "end"} }
+        ],
+        "edges": [
+            {"id": "e0", "source": "start", "target": "n0", "label": null},
+            {"id": "e1", "source": "n0", "target": "end", "label": null}
+        ]
+    })
+    .to_string()
+}
+
+/// 非法图（未知节点类型，反序列化判别联合闭合失败靶）。
+fn invalid_node_type_graph() -> String {
+    serde_json::json!({
+        "schemaVersion": 1,
+        "nodes": [
+            { "id": "n0", "name": "", "position": {"x": 0.0, "y": 0.0},
+              "config": { "type": "frobnicate" } }
+        ],
+        "edges": []
+    })
+    .to_string()
+}
+
+/// 夹具占位符的种子上下文（与 `seeded_contract_dir` 的种子同步）：
+/// `workflow save` 条目的图文件写入临时目录、路径登记为占位符——成功
+/// 条目保存与种子等价的图，不改变其后条目的形态断言；`missing` 路径
+/// 指向未创建的文件（不可读靶）。
+fn contract_placeholders(dir: &Path) -> BTreeMap<String, String> {
+    let write_seed = |name: &str, content: String| {
+        let path = dir.join(name);
+        std::fs::write(&path, content).expect("种子文件须可写");
+        path.to_string_lossy().into_owned()
+    };
+    let mut placeholders: BTreeMap<String, String> = [
         ("API_USERS_ID", "GET /api/users"),
         ("API_SLOW_ID", "GET /api/slow"),
         ("ENDPOINT_MISSING_ID", "GET /nope"),
@@ -1861,7 +2337,26 @@ fn contract_placeholders() -> BTreeMap<String, String> {
     ]
     .into_iter()
     .map(|(name, value)| (name.to_owned(), value.to_owned()))
-    .collect()
+    .collect();
+    placeholders.insert(
+        "WF_SAVE_FILE".to_owned(),
+        write_seed("wf-save.json", sensitive_override_graph()),
+    );
+    placeholders.insert(
+        "WF_SAVE_MASKED_FILE".to_owned(),
+        write_seed("wf-save-masked.json", masked_override_graph()),
+    );
+    placeholders.insert(
+        "WF_SAVE_BAD_FILE".to_owned(),
+        write_seed("wf-save-bad.json", invalid_node_type_graph()),
+    );
+    placeholders.insert(
+        "WF_SAVE_MISSING_FILE".to_owned(),
+        dir.join("wf-save-missing.json")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    placeholders
 }
 
 /// 契约 E2E 与脱敏矩阵共用种子：默认空间 BaseUrl 指向靶机，服务「靶机」含
@@ -1981,7 +2476,7 @@ async fn contract_fixture_entries_execute_with_pinned_shapes() {
     let fixture: ContractFile = serde_json::from_str(include_str!("fixtures/cli/contract.json"))
         .expect("契约夹具必须可解析");
     assert!(!fixture.commands.is_empty(), "夹具须含命令条目");
-    let mut context = contract_placeholders();
+    let mut context = contract_placeholders(&dir);
 
     for entry in &fixture.commands {
         let args: Vec<String> = entry
@@ -2023,11 +2518,12 @@ async fn contract_fixture_entries_execute_with_pinned_shapes() {
     }
 }
 
-// —— 脱敏矩阵（四命令 × 默认掩码 / `--show-secrets`）——
+// —— 脱敏矩阵（五命令 × 默认掩码 / `--show-secrets`）——
 //
 // 口径：`api get` / `workflow get` 放行明文；`api run` 放行请求镜像（URL、
 // 请求头），响应头经同一掩码函数、响应体是服务端数据从不替换；
-// `workflow run` 输出来自执行记录，写时掩码不可逆，`--show-secrets` 不放行。
+// `workflow run` 输出来自执行记录，写时掩码不可逆，`--show-secrets` 不放行；
+// `project list` 的投影结构不含认证配置，带与不带开关都无凭据可放。
 
 #[tokio::test]
 async fn redaction_matrix_api_get_masks_by_default_and_reveals_with_flag() {
@@ -2140,6 +2636,68 @@ async fn redaction_matrix_workflow_get_masks_by_default_and_reveals_with_flag() 
     );
 }
 
+/// 保存被掩码字面量拒绝：默认 get 的掩码输出原样保存 → exit 2 提示
+/// `--show-secrets`；`--show-secrets` 取图后同一 id 保存成功（掩码闸门
+/// 与 get 的脱敏谓词同源的写侧防线）。
+#[tokio::test]
+async fn redaction_matrix_workflow_save_rejects_masked_literals() {
+    let dir = seeded_contract_dir("mask-wf-save", "http://127.0.0.1:1").await;
+    let payload = temp_dir("mask-wf-save-payload");
+
+    let out = run_cli(&["workflow", "get", "wf_sensitive", "--json"], &dir);
+    assert_eq!(exit_code(&out), 0);
+    let masked_file = payload.join("masked.json");
+    std::fs::write(&masked_file, stdout(&out)).unwrap();
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_sensitive",
+            "--file",
+            &masked_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 2);
+    let value = assert_stdout_is_json_or_empty(&out).expect("错误包络在 stdout");
+    assert_eq!(value["error"]["code"], "INVALID_ARGUMENT");
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--show-secrets"),
+        "错误信息提示重新获取: {}",
+        value["error"]["message"]
+    );
+
+    let out = run_cli(
+        &[
+            "workflow",
+            "get",
+            "wf_sensitive",
+            "--show-secrets",
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 0);
+    let revealed_file = payload.join("revealed.json");
+    std::fs::write(&revealed_file, stdout(&out)).unwrap();
+    let out = run_cli(
+        &[
+            "workflow",
+            "save",
+            "wf_sensitive",
+            "--file",
+            &revealed_file.to_string_lossy(),
+            "--json",
+        ],
+        &dir,
+    );
+    assert_eq!(exit_code(&out), 0, "--show-secrets 取图后保存成功");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn redaction_matrix_workflow_run_is_masked_regardless_of_flag() {
     let server = demo_server::spawn_ephemeral().await.unwrap();
@@ -2171,6 +2729,56 @@ async fn redaction_matrix_workflow_run_is_masked_regardless_of_flag() {
             !text.contains("eyJ"),
             "{args:?}: JWT 不得出现在任何输出（含 --show-secrets）"
         );
+    }
+}
+
+/// `project list`：清单输出不携带工作空间级认证配置——JSON 与 Human 两态、
+/// 带与不带 `--show-secrets`，默认空间的凭据标记串都不出现在任何输出中
+/// （投影结构无 auth 字段，放行开关无明文可放）。
+#[tokio::test]
+async fn redaction_matrix_project_list_never_carries_workspace_auth() {
+    let dir = seeded_contract_dir("mask-project-list", "http://127.0.0.1:1").await;
+    // 凭据标记串只在本用例写入：工作空间级认证是继承链根，会顶替接口级
+    // 凭据、改变请求镜像——共用种子 `seeded_contract_dir` 的其他用例依赖
+    // 接口级凭据，种子里写 auth 会让它们全红。`project list` 不发请求，
+    // 不受 auth 影响。
+    {
+        let ctx = AppContext::new(dir.clone()).await.unwrap();
+        let pool = &ctx.db.pool;
+        let (ws,): (String,) = sqlx::query_as("SELECT id FROM workspaces LIMIT 1")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE workspaces SET auth = ? WHERE id = ?")
+            .bind(r#"{"type":"bearer","token":"contract-workspace-credential"}"#)
+            .bind(&ws)
+            .execute(pool)
+            .await
+            .unwrap();
+        ctx.db.pool.close().await;
+    }
+    for args in [
+        vec!["project", "list", "--json"],
+        vec!["project", "list", "--show-secrets", "--json"],
+        vec!["project", "list"],
+        vec!["project", "list", "--show-secrets"],
+    ] {
+        let out = run_cli(&args, &dir);
+        assert_eq!(exit_code(&out), 0, "{args:?}");
+        let text = stdout(&out);
+        assert!(
+            !text.contains("contract-workspace-credential"),
+            "{args:?}: 工作空间认证凭据不得进入输出: {text}"
+        );
+        if args.contains(&"--json") {
+            let value = assert_stdout_is_json_or_empty(&out).expect("应有 JSON 输出");
+            for item in value["data"]["items"].as_array().expect("items 数组") {
+                assert!(
+                    item.get("auth").is_none(),
+                    "{args:?}: 清单条目无 auth 字段: {item}"
+                );
+            }
+        }
     }
 }
 

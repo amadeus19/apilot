@@ -14,7 +14,7 @@ import {
   type DownloadProgressEvent,
   type StagedUpdateInfo,
 } from '@/services/ipc'
-import { presentCheckToast, presentDownloadVerified } from '@/services/update-check'
+import { presentCheckToast, presentDownloadVerified } from './update-check'
 import { useUpdatePromptStore } from '@/stores/update-prompt.store'
 import { smoothedSpeed, type ProgressSample } from './download-metrics'
 
@@ -31,9 +31,9 @@ import { smoothedSpeed, type ProgressSample } from './download-metrics'
  *
  * 任务归属：下载由后端 TaskRegistry 任务承载（单例键登记，重复发起被拒；
  * 应用退出随 shutdown 统一取消），前端只经进度事件订阅观察，不持有下载
- * 任务本身。事件订阅与「校验准备最短可见」计时器归本 store 所有，流程
- * 重置（reset）时清理。store 为模块级单例：离开关于页 / 关闭设置对话框
- * 不影响下载与状态推进，回到关于页即见当前状态。
+ * 任务本身。事件订阅、「校验准备最短可见」与「下载停滞」计时器归本 store
+ * 所有，流程重置（reset）时清理。store 为模块级单例：离开关于页 / 关闭
+ * 设置对话框不影响下载与状态推进，回到关于页即见当前状态。
  */
 
 /** 流程阶段（状态机全量状态） */
@@ -76,10 +76,15 @@ const IN_DOWNLOAD: ReadonlySet<UpdatePhase> = new Set<UpdatePhase>([
 /** 校验与准备阶段的最短可见时长：实链路亚秒即过，给足可感知的停留 */
 const PREPARE_MIN_VISIBLE_MS = 2000
 
-// —— store 私有的模块级资源（事件订阅 + 校验准备计时器 + 速度差分基准）——
+/** 下载停滞判定阈值：下载中连续该时长无进度事件即归零速度（剩余时间随之隐藏） */
+const STALL_TIMEOUT_MS = 5000
+
+// —— store 私有的模块级资源（事件订阅 + 校验准备 / 停滞计时器 + 速度差分基准）——
 
 let unlistenProgress: (() => void) | null = null
 let prepareTimer: number | null = null
+/** 下载停滞计时器：最后一个进度事件后起算，到点仍处下载中则归零速度 */
+let stallTimer: number | null = null
 /** verifying 事件首次到达的时刻（ms）；最短可见时长从该点起算 */
 let prepareShownAt = 0
 /** 上一个进度事件样本（速度差分基准） */
@@ -89,6 +94,13 @@ function clearPrepareTimer(): void {
   if (prepareTimer !== null) {
     window.clearTimeout(prepareTimer)
     prepareTimer = null
+  }
+}
+
+function clearStallTimer(): void {
+  if (stallTimer !== null) {
+    window.clearTimeout(stallTimer)
+    stallTimer = null
   }
 }
 
@@ -111,6 +123,8 @@ async function ensureProgressListener(): Promise<void> {
 /** 校验准备就绪：满足最短可见后请求就绪确认对话框（计时器归 store 所有） */
 function finishPrepare(staged: StagedUpdateInfo): void {
   const showReady = (): void => {
+    // 就绪落定离开下载区间：停滞计时器随清理
+    clearStallTimer()
     useUpdateFlow.setState({ phase: 'ready', stagedVersion: staged.version })
     useUpdatePromptStore.getState().show(staged)
   }
@@ -135,6 +149,8 @@ function handleDownloadFailure(error: unknown): void {
   const state = useUpdateFlow.getState()
   // 已离开下载区间（流程重置 / 迟到的旧失败）：弃置
   if (!IN_DOWNLOAD.has(state.phase)) return
+  // 失败落定离开下载区间：停滞计时器随清理
+  clearStallTimer()
   if (toIpcError(error).code === 'CANCELLED') {
     useUpdateFlow.setState({ phase: 'cancelled', speed: 0 })
     return
@@ -287,6 +303,7 @@ export const useUpdateFlow = create<UpdateFlowState>((set, get) => ({
       return
     }
     // 无在途下载（任务已结束的竞态）：直接落已取消态
+    clearStallTimer()
     set({ phase: 'cancelled', speed: 0 })
   },
 
@@ -348,6 +365,15 @@ export const useUpdateFlow = create<UpdateFlowState>((set, get) => ({
           total: payload.total,
           ...(next !== null ? { speed: next } : {}),
         })
+        // 停滞计时器随每个进度事件重新起算：下载中连续无事件超过阈值才归零速度
+        clearStallTimer()
+        stallTimer = window.setTimeout(() => {
+          stallTimer = null
+          // 到点已不在下载中（各落定与重置路径先行清理，此处兜底）：不动状态
+          if (useUpdateFlow.getState().phase === 'downloading') {
+            useUpdateFlow.setState({ speed: 0 })
+          }
+        }, STALL_TIMEOUT_MS)
         return
       }
       case 'verifying':
@@ -366,6 +392,7 @@ export const useUpdateFlow = create<UpdateFlowState>((set, get) => ({
 
   reset: () => {
     clearPrepareTimer()
+    clearStallTimer()
     prepareShownAt = 0
     lastSample = null
     if (unlistenProgress) {

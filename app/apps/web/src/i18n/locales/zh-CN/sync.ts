@@ -33,6 +33,8 @@ export const sync = {
     runSkipped: '已跳过',
     runCancelled: '已取消',
     cancelFetch: '取消',
+    // 排队行的行内动作：直接落为中性的「已跳过」，不发拉取与取消
+    skipQueued: '跳过',
     runningCloseHint: '关闭将取消剩余拉取，不写入任何数据',
     // 全部跳过（拉取 / 对比失败的确认段呈现——不得误作「无变化」）
     allSkippedTitle: '所选服务本次全部跳过',

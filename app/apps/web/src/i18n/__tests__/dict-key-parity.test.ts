@@ -28,7 +28,7 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
   settings: [218, '965c1a3747dfb7f5'],
   shell: [47, '372be7472a286fcb'],
   statusBar: [6, '89d24b7f5affa6cb'],
-  sync: [60, '9db10521b341d227'],
+  sync: [61, '0c62bcf2c54d2fd9'],
   tabs: [8, '934d9ee29bfa616f'],
   workspace: [62, '75ee935ddf5642ba'],
   workspaceSettings: [15, 'd2e0520c88db9b33'],
@@ -336,8 +336,10 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
  * 0.9.3 changelog 定稿（2026-11-28）：settings 域增 0.9.3 卡的日期、导语
  * 与十条条目共十二键（206→218）；
  * 总键 1213→1225。
+ * 同步向导排队行跳过（2026-11-28）：sync 域增 skipQueued 一键（60→61）；
+ * 总键 1225→1226。
  */
-const TOTAL_KEYS = 1225
+const TOTAL_KEYS = 1226
 
 /** 与 core.ts lookup 同口径的叶子判定：string 或含 other 键的复数节点 */
 function walkKeys(node: unknown, prefix: string, out: string[]): void {

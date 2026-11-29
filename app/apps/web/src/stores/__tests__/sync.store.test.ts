@@ -120,6 +120,39 @@ describe('同步向导状态机', () => {
     expect(useSyncWizardStore.getState().phase).toBe('compare')
   })
 
+  it('startSync：串行调度绕过排队期间被跳过的服务，其余照常进确认段', async () => {
+    const THREE: SyncServiceMeta[] = [...SERVICES, { id: 's3', name: '服务三', docUrl: 'http://c' }]
+    let resolveS1: (value: unknown) => void = () => {}
+    syncFetch.mockImplementation((serviceId: string) => {
+      if (serviceId === 's1')
+        return new Promise((resolve) => {
+          resolveS1 = resolve
+        })
+      return Promise.resolve({})
+    })
+    syncDiff.mockImplementation((serviceId: string) => Promise.resolve(diffOf(serviceId, 0, 0, 0)))
+
+    useSyncWizardStore.getState().openWizard()
+    useSyncWizardStore.getState().setSelected(['s1', 's2', 's3'])
+    const syncing = useSyncWizardStore.getState().startSync(THREE)
+
+    // s1 拉取期间把排队中的 s2 跳过（直接落定，不发任何 IPC）
+    await Promise.resolve()
+    expect(useSyncWizardStore.getState().runs.s2?.status).toBe('queued')
+    useSyncWizardStore.getState().skipService('s2')
+    expect(useSyncWizardStore.getState().runs.s2).toMatchObject({
+      status: 'skipped',
+      skippedByUser: true,
+    })
+
+    resolveS1({})
+    await syncing
+    // s2 被调度绕过不发起（拉取只落在 s1 / s3），s3 照常完成，全部落定进确认段
+    expect(syncFetch.mock.calls.map((call) => call[0])).toEqual(['s1', 's3'])
+    expect(useSyncWizardStore.getState().runs.s3?.status).toBe('ok')
+    expect(useSyncWizardStore.getState().phase).toBe('compare')
+  })
+
   it('startSync：运行中关闭向导——排队服务不再发起、phase 不被切到确认段', async () => {
     let resolveS1: (value: unknown) => void = () => {}
     syncFetch.mockImplementation((serviceId: string) => {
@@ -178,6 +211,91 @@ describe('同步向导状态机', () => {
     expect(state.phase).toBe('compare')
     expect(state.runs.s1).toBeUndefined()
     expect(state.runs.s2?.status).toBe('ok')
+  })
+
+  it('重开竞态：关闭后立即重开并重拉同一服务——新拉取等旧任务退出后再发起', async () => {
+    let resolveOld: (value: unknown) => void = () => {}
+    let fetchCalls = 0
+    syncFetch.mockImplementation(() => {
+      fetchCalls += 1
+      // 第一次＝旧会话的在途拉取（挂起，由测试落定）；之后＝新会话的拉取（立即成功）
+      if (fetchCalls === 1) {
+        return new Promise((resolve) => {
+          resolveOld = resolve
+        })
+      }
+      return Promise.resolve({})
+    })
+    syncDiff.mockResolvedValue(diffOf('s1', 1, 0, 0))
+
+    // 会话一：s1 拉取挂起后关闭向导（只发取消信号、不等旧任务退出）
+    useSyncWizardStore.getState().openWizard()
+    useSyncWizardStore.getState().setSelected(['s1'])
+    void useSyncWizardStore.getState().startSync(SERVICES)
+    await Promise.resolve()
+    useSyncWizardStore.getState().closeWizard()
+
+    // 会话二：立即重开并对同一服务开始同步——等待期间新拉取不发起（不撞在途旧任务）
+    useSyncWizardStore.getState().openWizard()
+    useSyncWizardStore.getState().setSelected(['s1'])
+    const second = useSyncWizardStore.getState().startSync(SERVICES)
+    await Promise.resolve()
+    expect(syncFetch).toHaveBeenCalledTimes(1)
+    expect(useSyncWizardStore.getState().runs.s1?.status).toBe('queued')
+
+    // 旧任务退出后新拉取才发起，正常完成进确认段（行内无「同名任务已在运行」）
+    resolveOld({})
+    await second
+    expect(syncFetch).toHaveBeenCalledTimes(2)
+    expect(useSyncWizardStore.getState().runs.s1?.status).toBe('ok')
+    expect(useSyncWizardStore.getState().phase).toBe('compare')
+  })
+
+  it('重开竞态：旧任务超等待上限未退出时新拉取照常发起，错误如实显示', async () => {
+    let resolveOld: (value: unknown) => void = () => {}
+    let fetchCalls = 0
+    syncFetch.mockImplementation(() => {
+      fetchCalls += 1
+      if (fetchCalls === 1) {
+        return new Promise((resolve) => {
+          resolveOld = resolve
+        })
+      }
+      // 新会话拉取发起后如实失败（旧任务仍占用同键的形态）
+      return Promise.reject(new Error('同名任务已在运行'))
+    })
+
+    // 会话一：s1 拉取此后永不退出，关闭向导
+    useSyncWizardStore.getState().openWizard()
+    useSyncWizardStore.getState().setSelected(['s1'])
+    void useSyncWizardStore.getState().startSync(SERVICES)
+    await Promise.resolve()
+    useSyncWizardStore.getState().closeWizard()
+
+    vi.useFakeTimers()
+    try {
+      useSyncWizardStore.getState().openWizard()
+      useSyncWizardStore.getState().setSelected(['s1'])
+      const second = useSyncWizardStore.getState().startSync(SERVICES)
+      // 等待上限内不发起
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(syncFetch).toHaveBeenCalledTimes(1)
+
+      // 超过上限照常发起：拉取失败如实落到行内（不伪装成功）
+      await vi.advanceTimersByTimeAsync(100)
+      expect(syncFetch).toHaveBeenCalledTimes(2)
+      expect(useSyncWizardStore.getState().runs.s1).toMatchObject({
+        status: 'skipped',
+        errorMessage: '同名任务已在运行',
+      })
+      await second
+      expect(useSyncWizardStore.getState().phase).toBe('compare')
+    } finally {
+      // 旧任务此后退出（解除在途登记，不外溢到后续用例）
+      resolveOld({})
+      vi.useRealTimers()
+    }
+    await Promise.resolve()
   })
 
   it('applyAll：按勾选键集应用拉取成功的服务并聚合摘要', async () => {
@@ -336,12 +454,57 @@ describe('同步向导状态机', () => {
     useSyncWizardStore.getState().cancelService('s1')
     expect(syncFetchCancel).toHaveBeenCalledTimes(1)
     expect(syncFetchCancel).toHaveBeenCalledWith('s1')
-    // 非拉取中（ok / queued / diffing）与无运行态的服务不发取消
+    // 非拉取中（ok / queued / diffing）与无运行态的服务不发取消；排队行的
+    // 行内动作是跳过（skipService 承接），不占用取消链路
     useSyncWizardStore.getState().cancelService('s2')
     useSyncWizardStore.getState().cancelService('missing')
     expect(syncFetchCancel).toHaveBeenCalledTimes(1)
     // 取消不重置会话（区别于关闭向导的全量重置）
     expect(useSyncWizardStore.getState().phase).toBe('running')
+  })
+
+  it('skipService：排队行跳过直接落为中性的「已跳过」（不发拉取与取消 IPC）', () => {
+    useSyncWizardStore.setState({
+      phase: 'running',
+      runs: { s1: { status: 'queued' }, s2: { status: 'fetching' } },
+    })
+    useSyncWizardStore.getState().skipService('s1')
+    // 落定为中性「已跳过」（与取消同一条落定路径，可重试），无错误文案，
+    // 不占用取消标记（cancelled 只表示用户取消了进行中的拉取）
+    expect(useSyncWizardStore.getState().runs.s1).toMatchObject({
+      status: 'skipped',
+      skippedByUser: true,
+    })
+    expect(useSyncWizardStore.getState().runs.s1!.cancelled).not.toBe(true)
+    expect(useSyncWizardStore.getState().runs.s1!.errorMessage).toBeUndefined()
+    // 不发任何拉取与取消 IPC
+    expect(syncFetch).not.toHaveBeenCalled()
+    expect(syncFetchCancel).not.toHaveBeenCalled()
+
+    // 仅排队行可跳过：进行中与无运行态的服务一律忽略
+    useSyncWizardStore.getState().skipService('s2')
+    useSyncWizardStore.getState().skipService('missing')
+    expect(useSyncWizardStore.getState().runs.s2?.status).toBe('fetching')
+    expect(syncFetch).not.toHaveBeenCalled()
+    expect(syncFetchCancel).not.toHaveBeenCalled()
+  })
+
+  it('skipService：跳过落定的行可经 retryService 重试成功', async () => {
+    syncFetch.mockResolvedValue({})
+    syncDiff.mockResolvedValue(diffOf('s1', 2, 0, 0))
+    useSyncWizardStore.setState({
+      phase: 'compare',
+      runs: { s1: { status: 'skipped', skippedByUser: true } },
+    })
+
+    await useSyncWizardStore.getState().retryService('s1')
+    // 重试进入拉取时清跳过标记（成功后行内不残留）
+    expect(useSyncWizardStore.getState().runs.s1).toMatchObject({
+      status: 'ok',
+      cancelled: false,
+      skippedByUser: false,
+    })
+    expect(useSyncWizardStore.getState().phase).toBe('compare')
   })
 
   it('拉取取消落定：CANCELLED 转中性「已取消」态（可重试，重试清标记）', async () => {
@@ -590,6 +753,31 @@ describe('同步向导状态机（并行拉取）', () => {
     expect(state.phase).toBe('compare')
     expect(state.runs.s1?.cancelled).toBe(true)
     for (const id of MANY_IDS.slice(1)) expect(state.runs[id]?.status).toBe('ok')
+  })
+
+  it('并行调度绕过排队中的被跳过服务：不发起，名额由后续服务补上', async () => {
+    const stages = controlledStages()
+    openWith(MANY_IDS)
+    const syncing = useSyncWizardStore.getState().startSync(MANY)
+    await flush()
+
+    // 首批占满并发上限，s5 / s6 排队；跳过排队中的 s5
+    expect(stages.started).toEqual(FIRST_BATCH)
+    useSyncWizardStore.getState().skipService('s5')
+    expect(statusOf('s5')).toBe('skipped')
+    expect(syncFetchCancel).not.toHaveBeenCalled()
+
+    await complete(stages, ['s1', 's2', 's3', 's4'])
+    // s5 被调度绕过不发起；空出的补位轮到 s6
+    expect(stages.started).toEqual([...FIRST_BATCH, 's6'])
+    expect(statusOf('s6')).toBe('fetching')
+
+    await complete(stages, ['s6'])
+    await syncing
+    const state = useSyncWizardStore.getState()
+    expect(state.phase).toBe('compare')
+    expect(state.runs.s5).toMatchObject({ status: 'skipped', skippedByUser: true })
+    for (const id of [...FIRST_BATCH, 's6']) expect(state.runs[id]?.status).toBe('ok')
   })
 
   it('运行中关闭向导：全部在途拉取被取消，排队服务不再发起，不被切到确认段', async () => {

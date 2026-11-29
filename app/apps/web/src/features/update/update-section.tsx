@@ -67,7 +67,7 @@ export function UpdateSection() {
   const startDownload = useUpdateFlow((s) => s.startDownload)
   const cancelDownload = useUpdateFlow((s) => s.cancelDownload)
   const reopenReadyDialog = useUpdateFlow((s) => s.reopenReadyDialog)
-  // 自动检查更新开关（boot 静默检查的闸门；检查动作本体在 services/update-check）
+  // 自动检查更新开关（boot 静默检查的闸门；检查动作本体在 update-check）
   const autoCheckEnabled = useSettingsStore((s) => s.autoCheckUpdates.enabled)
   const setAutoCheckUpdates = useSettingsStore((s) => s.setAutoCheckUpdates)
 

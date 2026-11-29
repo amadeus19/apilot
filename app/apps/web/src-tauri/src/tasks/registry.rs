@@ -81,12 +81,70 @@ impl TaskRegistry {
             )
             .with_details(serde_json::json!({ "key": key })));
         }
+        Self::register_entry(&mut inner, key, make);
+        Ok(())
+    }
+
+    /// 原子「占用或拒绝」入口：同键在途拒绝、已结束覆盖，占用判定与条目
+    /// 写入在同一把锁内完成，消除「is_running 检查 → remove → spawn」三步
+    /// 写法中检查与登记之间的竞态窗口。
+    ///
+    /// 语义分情形：
+    /// - 键空闲：登记并启动，返回 Ok；
+    /// - 同键条目已结束（任务退出、登记未清理）：直接覆盖旧条目——旧任务
+    ///   已结束，其句柄与令牌只是观测残迹，随覆盖丢弃不影响任何在跑
+    ///   future；
+    /// - 同键任务在途：拒绝并报 `TASK_KEY_EXISTS`（details 含 key），旧
+    ///   任务不受影响；
+    /// - shutdown 进行中：拒绝并报 `SHUTDOWN_IN_PROGRESS`（与 spawn 同
+    ///   口径）。
+    ///
+    /// 资源四问：任务由调用方创建、经本登记处持有句柄与取消令牌；任务
+    /// 完成不自动移除（保留可观测），由调用方 `remove` 或
+    /// `cleanup_finished` 回收，覆盖路径在被再次占用时顺带回收已结束
+    /// 条目；取消走 `cancel`（或 shutdown 的 cancel_all）。被拒时调用方
+    /// 怎么办：`TASK_KEY_EXISTS`＝同键任务在途，按业务语义向用户报错或
+    /// 静默跳过（在途任务即将产出结果，无需重试）；`SHUTDOWN_IN_PROGRESS`
+    /// ＝应用退出中，不得重试。
+    pub fn spawn_or_replace<F, Fut>(&self, key: &str, make: F) -> Result<(), AppError>
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        let mut inner = self.lock();
+        if inner.closed {
+            return Err(AppError::new(
+                crate::error::codes::SHUTDOWN_IN_PROGRESS,
+                "registry is closed, refusing new task",
+            ));
+        }
+        if inner
+            .tasks
+            .get(key)
+            .is_some_and(|entry| !entry.handle.is_finished())
+        {
+            return Err(AppError::new(
+                crate::error::codes::TASK_KEY_EXISTS,
+                format!("task key already in flight: {key}"),
+            )
+            .with_details(serde_json::json!({ "key": key })));
+        }
+        Self::register_entry(&mut inner, key, make);
+        Ok(())
+    }
+
+    /// 锁内登记：启动任务并写入条目。closed 与同键占用判定由调用方完成
+    /// （spawn 与 spawn_or_replace 的判定规则不同，登记动作本身一致）。
+    fn register_entry<F, Fut>(inner: &mut RegistryInner, key: &str, make: F)
+    where
+        F: FnOnce(CancellationToken) -> Fut,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
         let token = CancellationToken::new();
         let handle = tokio::spawn(make(token.clone()));
         inner
             .tasks
             .insert(key.to_owned(), TaskEntry { token, handle });
-        Ok(())
     }
 
     /// 取消单个任务：发取消信号，不等待退出（等待见 [`Self::wait_all`]）。
@@ -383,6 +441,97 @@ mod tests {
             .spawn("after:1", |token| async move {
                 token.cancelled().await;
             })
+            .unwrap_err();
+        assert_eq!(err.code, "SHUTDOWN_IN_PROGRESS");
+    }
+
+    // ---- spawn_or_replace：原子「占用或拒绝」语义 ----
+
+    #[tokio::test]
+    async fn spawn_or_replace_claims_idle_key() {
+        let registry = TaskRegistry::new();
+        registry
+            .spawn_or_replace("test:1", |token| async move {
+                token.cancelled().await;
+            })
+            .unwrap();
+        assert!(registry.is_running("test:1"));
+        assert_eq!(registry.active_count(), 1);
+        registry.cancel_all();
+    }
+
+    #[tokio::test]
+    async fn spawn_or_replace_overwrites_finished_entry() {
+        let registry = TaskRegistry::new();
+        // 立即结束的任务：条目保留（完成不自动移除）但已不在运行
+        registry
+            .spawn_or_replace("test:1", |_token| async move {})
+            .unwrap();
+        wait_idle(&registry, Duration::from_secs(2)).await;
+        assert!(!registry.is_running("test:1"));
+        // 同键再占用：已结束条目被覆盖而非拒绝，可重新登记
+        registry
+            .spawn_or_replace("test:1", |token| async move {
+                token.cancelled().await;
+            })
+            .unwrap();
+        assert!(registry.is_running("test:1"));
+        assert_eq!(registry.active_count(), 1, "旧条目应被替换而非并存");
+        registry.cancel_all();
+    }
+
+    #[tokio::test]
+    async fn spawn_or_replace_rejects_in_flight_with_key_exists() {
+        let registry = TaskRegistry::new();
+        registry
+            .spawn_or_replace("test:1", |token| async move {
+                token.cancelled().await;
+            })
+            .unwrap();
+        let err = registry
+            .spawn_or_replace("test:1", |_token| async move {})
+            .unwrap_err();
+        assert_eq!(err.code, "TASK_KEY_EXISTS");
+        // 原任务不受影响
+        assert!(registry.is_running("test:1"));
+        assert_eq!(registry.active_count(), 1);
+        registry.cancel_all();
+    }
+
+    #[tokio::test]
+    async fn spawn_or_replace_concurrent_claim_admits_single_winner() {
+        let registry = TaskRegistry::new();
+        let wins = Arc::new(AtomicUsize::new(0));
+        let mut claimants = Vec::new();
+        // 两方各从独立任务抢占同一键：恰一方成功
+        for _ in 0..2 {
+            let registry = registry.clone();
+            let wins = wins.clone();
+            claimants.push(tokio::spawn(async move {
+                if registry
+                    .spawn_or_replace("race:1", |_token| async move {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    })
+                    .is_ok()
+                {
+                    wins.fetch_add(1, Ordering::SeqCst);
+                }
+            }));
+        }
+        for claimant in claimants {
+            claimant.await.unwrap();
+        }
+        assert_eq!(wins.load(Ordering::SeqCst), 1, "恰一方占用成功");
+        assert!(registry.is_running("race:1"));
+        registry.cancel_all();
+    }
+
+    #[tokio::test]
+    async fn spawn_or_replace_rejects_when_closed() {
+        let registry = TaskRegistry::new();
+        registry.close();
+        let err = registry
+            .spawn_or_replace("test:1", |_token| async move {})
             .unwrap_err();
         assert_eq!(err.code, "SHUTDOWN_IN_PROGRESS");
     }

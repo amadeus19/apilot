@@ -1,47 +1,48 @@
-# apilot error handling
+# apilot 错误处理
 
-Failures arrive in the error envelope. Use `error.code` for a precise diagnosis and the exit code to decide how to react. This page covers the common codes; a code not listed here still follows its exit family.
+失败都走错误包络：用 `error.code` 精确诊断，用 exit code 决定怎么反应。这里列常见错误码；没列到的按它所属的 exit 族处理。
 
-## Exit 1 — general failure
+## Exit 1 — 一般失败
 
-Common codes: `INTERNAL`, `DB_BUSY`, `DB_QUERY_FAILED`, `WORKFLOW_ASSERT_FAILED`, `WORKFLOW_EXTRACT_EVAL_FAILED`, `WORKFLOW_CONDITION_EVAL_FAILED`, `WORKFLOW_GRAPH_INVALID`.
+常见错误码：`INTERNAL`、`DB_BUSY`、`DB_QUERY_FAILED`、`WORKFLOW_ASSERT_FAILED`、`WORKFLOW_EXTRACT_EVAL_FAILED`、`WORKFLOW_CONDITION_EVAL_FAILED`、`WORKFLOW_GRAPH_INVALID`。
 
-- `DB_BUSY`: the database was locked. Retry once after a short pause.
-- `INTERNAL`, or a database code other than `DB_BUSY`: report the message and stop; retrying the same command is unlikely to help.
-- A workflow evaluation or assertion code means the workflow ran but a node's assertion, extraction, or condition failed. Read the per-node detail in `error.details` when present and relay the failing node, rule, and expected versus actual values.
-- `WORKFLOW_GRAPH_INVALID`: the stored graph cannot be executed. Run `workflow validate` and relay the issues.
+- `DB_BUSY`：数据库被锁。稍等后重试一次。
+- `INTERNAL`，或 `DB_BUSY` 以外的数据库错误码：转述消息后停止，重试同一命令多半没用。
+- 工作流求值或断言错误码：工作流跑了，但某个节点的断言、提取或条件失败。读 `error.details` 里的节点明细，转述失败的节点、规则，以及期望值对实际值。
+- `WORKFLOW_GRAPH_INVALID`：存储的图无法执行。跑 `workflow validate` 并转述问题清单。
 
-## Exit 2 — usage error
+## Exit 2 — 用法错误
 
-Common codes: `INVALID_ARGUMENT`, `NOT_IMPLEMENTED`.
+常见错误码：`INVALID_ARGUMENT`、`NOT_IMPLEMENTED`。
 
-- Check the argument names and values with `apilot <group> <command> --help`.
-- A usage error with empty stdout came from the CLI parser, not from Apilot; the message on stderr names the offending argument.
-- If a command or flag from this skill is rejected, the installed Apilot may be older than the skill. Tell the user and fall back to the help output.
+- 用 `apilot <group> <command> --help` 核对参数名与取值。
+- stdout 为空的用法错误来自命令行解析器，stderr 上的消息点名了出错的参数。
+- `--workspace` 给的名称或 id 对不上：用 `apilot --json project list` 查到准确名称再试。
+- `workflow save` 拒绝了敏感行仍是 `***` 的文件：带 `--show-secrets` 重新取图，改那一份再保存。
+- 本 skill 里的命令或旗标被拒：安装的 Apilot 可能比 skill 旧。告诉用户，改按帮助输出操作。
 
-## Exit 3 — not found or ambiguous
+## Exit 3 — 不存在或有歧义
 
-Common codes: `WORKSPACE_NOT_FOUND`, `ENDPOINT_NOT_FOUND`, `ENDPOINT_AMBIGUOUS`, `SERVICE_NOT_FOUND`, `WORKFLOW_NOT_FOUND`, `RUN_NOT_FOUND`.
+常见错误码：`ENDPOINT_NOT_FOUND`、`ENDPOINT_AMBIGUOUS`、`SERVICE_NOT_FOUND`、`WORKFLOW_NOT_FOUND`、`RUN_NOT_FOUND`。
 
-- `WORKSPACE_NOT_FOUND`: the workspace name or id does not match. Ask the user for the exact value; the error does not reveal which workspaces exist.
-- `ENDPOINT_NOT_FOUND`: search again with `api search <keyword>` and use the returned `id` verbatim.
-- `ENDPOINT_AMBIGUOUS`: the stable key exists in several services. Pass `--service <name>` using one of the candidates in `error.details`.
-- `SERVICE_NOT_FOUND`: the `--service` name does not match exactly; find the right service name in the workspace and retry.
-- `WORKFLOW_NOT_FOUND`: the id does not exist in the selected workspace. Re-run `workflow list` and use its `id`.
-- `RUN_NOT_FOUND`: no terminal workflow execution matches the id. Only completed, failed, or cancelled runs are stored.
+- `ENDPOINT_NOT_FOUND`：用 `api search <keyword>` 重新找，原样使用返回的 `id`。
+- `ENDPOINT_AMBIGUOUS`：稳定键在多个服务里都有。按 `error.details.candidates` 里的 `service` 加 `--service <name>`；服务名本身也重复时这样仍消不了歧，请用户先在应用里给服务改名。
+- `SERVICE_NOT_FOUND`：`--service` 给的名称不完全匹配。查到准确的服务名再试。
+- `WORKFLOW_NOT_FOUND`：id 在所选工作空间里不存在。重跑 `workflow list`，用它的 `id`。
+- `RUN_NOT_FOUND`：没有与该 id 对应的终态执行记录。只有已完成、失败或取消的运行有记录。
 
-## Exit 4 — execution failure
+## Exit 4 — 执行失败
 
-Common codes: `TIMEOUT`, `HTTP_REQUEST_FAILED`, `HTTP_SYNTHESIS_INVALID`, `WORKFLOW_NOT_EXECUTABLE`.
+常见错误码：`TIMEOUT`、`HTTP_REQUEST_FAILED`、`HTTP_SYNTHESIS_INVALID`、`WORKFLOW_NOT_EXECUTABLE`。
 
-- `TIMEOUT` or `HTTP_REQUEST_FAILED`: check the workspace base URL, network reachability, and the timeout configured in the app.
-- `HTTP_SYNTHESIS_INVALID`: the request could not be built from the endpoint definition and overrides. Inspect the endpoint with `api get` and check the override syntax.
-- `WORKFLOW_NOT_EXECUTABLE`: validation refused the run. Read the `issues` in `error.details`, fix the workflow in the app, and validate again.
+- `TIMEOUT` 或 `HTTP_REQUEST_FAILED`：核对工作空间地址、网络可达性，以及应用里配置的超时。
+- `HTTP_SYNTHESIS_INVALID`：用接口定义加覆写拼不出请求。用 `api get` 看接口，核对覆写写法。
+- `WORKFLOW_NOT_EXECUTABLE`：校验拦下了运行。读 `error.details` 里的 `issues`，改好工作流（改 JSON 后用 `workflow save` 写回，或在应用里改）再校验。
 
-## Exit 5 — permission denied
+## Exit 5 — 权限拒绝
 
-`PERMISSION_DENIED` means the CLI policy rejected the command. Read and execute commands are allowed; write and dangerous commands are denied by default. Report this to the user; no CLI flag overrides the policy.
+`PERMISSION_DENIED`：CLI 策略拒绝了命令。读命令、执行命令与工作流组的写命令（`workflow save`）默认放行，其余写命令与危险命令一律拒绝。转述给用户；没有旗标可以越过策略。
 
-## Exit 130 — cancelled
+## Exit 130 — 取消
 
-`CANCELLED` means the user interrupted the run with Ctrl+C. A workflow may already have written back some values; tell the user that partial writeback is possible and that no execution record was saved.
+`CANCELLED`：用户按 Ctrl+C 中断了运行。转述给用户：工作流可能已写回一部分变量，且不留执行记录。

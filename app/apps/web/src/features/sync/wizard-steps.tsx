@@ -175,6 +175,7 @@ export function RunningStep() {
   const { t } = useI18n()
   const runs = useSyncWizardStore((s) => s.runs)
   const cancelService = useSyncWizardStore((s) => s.cancelService)
+  const skipService = useSyncWizardStore((s) => s.skipService)
   const services = useSyncServiceOptions()
 
   const entries = Object.entries(runs)
@@ -256,23 +257,28 @@ export function RunningStep() {
                 className="flex items-center gap-2 px-3 py-2 text-sm"
                 data-service-id={serviceId}
               >
-                <RunIcon status={run.status} cancelled={run.cancelled === true} />
+                <RunIcon
+                  status={run.status}
+                  byUser={run.cancelled === true || run.skippedByUser === true}
+                />
                 <span className="flex-1 truncate">{name}</span>
                 <span
                   className={cn(
                     'max-w-[50%] truncate text-xs',
-                    run.status === 'skipped' && run.cancelled !== true
+                    run.status === 'skipped' && run.cancelled !== true && run.skippedByUser !== true
                       ? 'text-destructive'
                       : 'text-muted-foreground',
                   )}
                 >
                   {run.cancelled === true
                     ? t('sync.wizard.runCancelled')
-                    : run.status === 'skipped' && run.errorMessage
-                      ? run.errorMessage
-                      : run.status === 'ok' && run.durationMs !== undefined
-                        ? `${t('sync.wizard.runOk')} · ${formatDuration(run.durationMs)}`
-                        : t(RUN_LABEL_KEY[run.status])}
+                    : run.skippedByUser === true
+                      ? t('sync.wizard.runSkipped')
+                      : run.status === 'skipped' && run.errorMessage
+                        ? run.errorMessage
+                        : run.status === 'ok' && run.durationMs !== undefined
+                          ? `${t('sync.wizard.runOk')} · ${formatDuration(run.durationMs)}`
+                          : t(RUN_LABEL_KEY[run.status])}
                 </span>
                 {/* 拉取中行内取消（拉取不设超时后的挂起兜底）；diffing 是只读
                     短任务不取消；取消落定转中性「已取消」，可走重试 */}
@@ -285,6 +291,19 @@ export function RunningStep() {
                     data-testid="wizard-cancel-fetch"
                   >
                     {t('sync.wizard.cancelFetch')}
+                  </Button>
+                )}
+                {/* 排队行行内跳过：不发拉取与取消 IPC，直接落为中性的「已跳过」
+                    （与取消同一条落定路径，调度轮到时绕过），可走重试 */}
+                {run.status === 'queued' && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 shrink-0 px-2 text-xs"
+                    onClick={() => skipService(serviceId)}
+                    data-testid="wizard-skip-queued"
+                  >
+                    {t('sync.wizard.skipQueued')}
                   </Button>
                 )}
               </li>
@@ -346,16 +365,16 @@ function ActivityRow({
 
 function RunIcon({
   status,
-  cancelled = false,
+  byUser = false,
 }: {
   status: 'queued' | 'fetching' | 'diffing' | 'ok' | 'skipped'
-  cancelled?: boolean
+  byUser?: boolean
 }) {
   if (status === 'ok') return <CheckCircle2Icon className="size-4 text-success" />
   if (status === 'skipped')
     return (
       <XCircleIcon
-        className={cancelled ? 'size-4 text-muted-foreground' : 'size-4 text-destructive'}
+        className={byUser ? 'size-4 text-muted-foreground' : 'size-4 text-destructive'}
       />
     )
   if (status === 'fetching' || status === 'diffing')

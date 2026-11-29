@@ -10,8 +10,9 @@ pub enum PermissionLevel {
     Read,
     /// 执行（HTTP 请求等资源消耗动作）：恒允许（随执行域命令引入）
     Execute,
-    /// 写入：可配（settings `cli` 键族预留 `permissions` 子对象，键形待定）；
-    /// 配置落地前按拒绝（fail-closed——新写命令不得在无配置时静默放行）
+    /// 写入：按命令组分流——工作流组默认放行（整图保存是当前唯一的 CLI
+    /// 写面），其余组拒绝（fail-closed；settings `cli` 键族预留
+    /// `permissions` 子对象、键形待定，新增写命令须先裁决所属组的默认策略）
     Write,
     /// 高危：恒拒（硬编码，不接受配置放行；落地前须过默认策略审查）
     Dangerous,

@@ -2012,6 +2012,90 @@ describe('Body 页签自动定位（form-data 接口）', () => {
     expect(activeTabName()).toBe('Body')
     expect(useTabsStore.getState().editorTabs[tab.id]).toBe('body')
   })
+
+  /** OpenAPI 3.0 / Swagger 2.0 urlencoded 定义的 endpoint.doc 桩形态（同步
+   *  铺 urlencoded 信封的接口判型） */
+  function stubUrlencodedDoc(): void {
+    endpointDocPayload = {
+      title: '登录',
+      parameters: [],
+      requestBody: {
+        contentType: 'application/x-www-form-urlencoded',
+        required: true,
+        schema: {
+          schemaType: 'object',
+          truncated: false,
+          required: ['username'],
+          enumValues: [],
+          properties: [
+            [
+              'username',
+              {
+                schemaType: 'string',
+                truncated: false,
+                required: [],
+                enumValues: [],
+                properties: [],
+              },
+            ],
+          ],
+        },
+      },
+      responses: [],
+    }
+  }
+
+  it('urlencoded 定义且草稿已是 urlencoded 信封：挂载即落 Body 页签，行类型无 file', async () => {
+    stubUrlencodedDoc()
+    storedDraft = {
+      body: '{"kind":"urlencoded","rows":[{"name":"username","value":""}]}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    renderEditor()
+    await waitForDraftReady()
+    await vi.waitFor(() => {
+      expect(activeTabName()).toBe('Body')
+    })
+    // urlencoded 无文件语义：行类型集不含 file（无「选择文件」入口）
+    expect(screen.getByLabelText('参数名 1')).toHaveValue('username')
+    expect(screen.getByLabelText('类型 1')).toHaveTextContent('string')
+    expect(screen.queryByTestId('kv-pick-file')).not.toBeInTheDocument()
+  })
+
+  it('urlencoded 定义且存量 form-data 信封（urlencoded 判型前铺行形态）：同落 Body', async () => {
+    stubUrlencodedDoc()
+    storedDraft = {
+      body: '{"kind":"form-data","rows":[{"name":"username","value":"张三"}]}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    renderEditor()
+    await waitForDraftReady()
+    await vi.waitFor(() => {
+      expect(activeTabName()).toBe('Body')
+    })
+    expect(screen.getByLabelText('参数值 1')).toHaveValue('张三')
+  })
+
+  it('multipart 定义且手选 urlencoded 信封：维持 Params 默认（定义与信封 kind 不成对）', async () => {
+    stubMultipartDoc()
+    storedDraft = {
+      body: '{"kind":"urlencoded","rows":[{"name":"a","value":"1"}]}',
+      params: '[]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    renderEditor()
+    await waitForDraftReady()
+    await actAdvance(20)
+    expect(activeTabName()).toBe('Params')
+  })
 })
 
 /** fake timers 下的 act 内推进（防抖窗口 / 微任务一并冲刷） */

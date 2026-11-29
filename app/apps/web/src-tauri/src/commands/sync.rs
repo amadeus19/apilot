@@ -6,10 +6,6 @@
 //! （与发送链路同形态）。取消＝registry cancel → CancellationToken → 任务
 //! 在拉取 / 下载 await 点退出（写入集中在完成后的单事务，取消零副作用）。
 
-// lib.rs 的 invoke_handler 注册行由调度者验收时统一挂载，挂载前命令函数
-// 无引用面（commands 模块私有，dead_code 警告因此误报）；挂载后本属性无害。
-#![allow(dead_code)]
-
 use tauri::State;
 
 use crate::AppState;
@@ -31,28 +27,35 @@ pub async fn sync_fetch(
 ) -> Result<FetchOutcome, AppError> {
     let db = state.db.as_ref().map_err(Clone::clone)?;
     let key = fetch_task_key(&service_id);
-    // 完成未清理的残留条目先解除（remove 仅用于已结束条目的清理纪律）；
-    // 仍在运行的旧任务＝同服务拉取进行中，拒绝并发重复拉取
-    if state.tasks.is_running(&key) {
-        return Err(AppError::new(
-            codes::TASK_KEY_EXISTS,
-            format!("a fetch is already running for service {service_id}"),
-        ));
-    }
-    state.tasks.remove(&key);
 
     let pool = db.pool.clone();
     let probe = state.probe.clone();
     // 句柄克隆进任务体：拉取成功后嵌套登记联动重探（probe:refresh:<id>，
     // 子任务生命周期独立，由自己的键回收）
     let tasks = state.tasks.clone();
+    let task_service_id = service_id.clone();
     let (tx, rx) = tokio::sync::oneshot::channel::<Result<FetchOutcome, AppError>>();
-    state.tasks.spawn(&key, move |token| async move {
-        // 拉取＋成功后联动重探的业务编排单点在服务层（fetch_and_refresh）
-        let outcome =
-            sync_fetch::fetch_and_refresh(&pool, &probe, &tasks, &service_id, &token).await;
-        let _ = tx.send(outcome);
-    })?;
+    // 原子占用：同键在途拒绝并发重复拉取（错误对象与既有文案一致）；完成
+    // 未清理的残留条目直接覆盖，可再次拉取
+    state
+        .tasks
+        .spawn_or_replace(&key, move |token| async move {
+            // 拉取＋成功后联动重探的业务编排单点在服务层（fetch_and_refresh）
+            let outcome =
+                sync_fetch::fetch_and_refresh(&pool, &probe, &tasks, &task_service_id, &token)
+                    .await;
+            let _ = tx.send(outcome);
+        })
+        .map_err(|err| {
+            if err.code == codes::TASK_KEY_EXISTS {
+                AppError::new(
+                    codes::TASK_KEY_EXISTS,
+                    format!("a fetch is already running for service {service_id}"),
+                )
+            } else {
+                err
+            }
+        })?;
     let outcome = rx
         .await
         .map_err(|_| AppError::internal("fetch task dropped before completion"))?;
@@ -114,6 +117,7 @@ pub async fn sync_last_synced(
 }
 
 /// 拉取任务登记键（测试可见）。
+#[cfg(test)]
 pub(crate) fn task_key_for_test(service_id: &str) -> String {
     fetch_task_key(service_id)
 }

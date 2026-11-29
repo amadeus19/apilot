@@ -46,7 +46,7 @@ APilot keeps your API endpoints, environments, request history, and multi-step w
 ### CLI and agent skill
 
 - The bundled `apilot` CLI reads and runs the current workspace's endpoints and workflows from any terminal (see [Use from the command line](#use-from-the-command-line)).
-- An English agent skill under [`skills/apilot/`](./skills/apilot/SKILL.md) teaches coding agents to operate the CLI.
+- A Chinese-language agent skill under [`skills/apilot/`](./skills/apilot/SKILL.md) teaches coding agents to operate the CLI.
 
 ## Download and install
 
@@ -69,16 +69,18 @@ Enable the CLI once in **Settings › Developer › Advanced**; this registers `
 
 ```bash
 apilot --json project info
+apilot --json project list              # all workspaces, current one marked
 apilot --json api list                  # read-only inspection
 apilot --json api get "POST /login"
 apilot --json api run "POST /login" --query verbose=1
 apilot --json workflow validate <id>
 apilot --json workflow run <id>
+apilot --json workflow save <id> --file graph.json   # write an edited workflow graph back
 ```
 
 - `--json` switches to a stable JSON contract with defined exit codes; sensitive values stay masked unless you pass `--show-secrets`.
 - `--workspace <name-or-id>` targets a single workspace for one command; switching the current workspace happens in the app.
-- Every command operates on the current workspace — the CLI is for reading and running, while editing endpoints, workflows, and variables belongs to the app.
+- Every command operates on the current workspace. The CLI reads and runs; `workflow save` is the one editing channel (write an edited workflow graph back from a file) — editing endpoints, variables, and Swagger sync belongs to the app. If a workflow is open in the app while the CLI edits it, close its tab first so the app's next save does not overwrite the CLI's write.
 
 ### Agent skill
 

@@ -161,9 +161,9 @@ function TabCount({ count }: { count: number }) {
  * Body 草稿信封（契约见 body-envelope）：草稿 body 列的编辑视图渲染期
  * 派生（读侧容忍——legacy 纯文本嗅探回填类型显示，内容不改写）；类型切换
  * 只改信封 kind（两内容载体各自保留，绝不改写文本）；文本系编辑防抖写回
- * 信封。页签默认值渲染期派生：form-data 接口（定义侧声明 multipart /
- * formData）且 body 草稿呈现 form-data 信封时自动落 Body，用户切过页签
- * 或 body 草稿是其他内容则按记忆与现状不强制切换。⋯更多菜单＝复制为
+ * 信封。页签默认值渲染期派生：form 系接口（定义侧声明 multipart /
+ * formData / urlencoded）且 body 草稿呈现对应 form 信封时自动落 Body，
+ * 用户切过页签或 body 草稿是其他内容则按记忆与现状不强制切换。⋯更多菜单＝复制为
  * cURL（草稿 → bash 命令，URL 用最终组合口径、
  * 认证按发送侧注入规则编入）/ 从 cURL 导入（粘贴解析
  * → 新草稿 Tab，不动用户数据）/ 另存为新接口（转正原语落库、新接口常驻
@@ -232,14 +232,27 @@ function isAbsoluteHttpUrl(template: string): boolean {
   return /^https?:\/\//i.test(template.trim())
 }
 
-/** 定义侧声明 form-data 请求体：multipart 媒型请求体（OpenAPI 3.0）或
- *  formData 位置参数（Swagger 2.0）——Body 页签自动定位的判定口径，与
- *  同步铺行的 Rust 侧 is_form_data_operation 同一面 */
-function isFormDataDefinition(doc: EndpointDoc | null | undefined): boolean {
+/** 定义侧声明 form 系请求体：multipart 媒型请求体（OpenAPI 3.0）、
+ *  urlencoded 媒型请求体（OpenAPI 3.0 声明或 Swagger 2.0 formData 参数配
+ *  urlencoded consumes 的归一产物）或 formData 位置参数（Swagger 2.0）——
+ *  form-data 信封自动落 Body 页签的判定口径，与同步铺行的 Rust 侧判型
+ *  同一面 */
+function isFormFamilyDefinition(doc: EndpointDoc | null | undefined): boolean {
   if (!doc) return false
   const contentType = doc.requestBody?.contentType
-  if (contentType !== undefined && contentType.toLowerCase().startsWith('multipart/')) return true
+  if (contentType !== undefined) {
+    const lowered = contentType.toLowerCase()
+    if (lowered.startsWith('multipart/') || lowered === 'application/x-www-form-urlencoded') {
+      return true
+    }
+  }
   return doc.parameters.some((param) => param.location === 'formData')
+}
+
+/** 定义侧声明 urlencoded 请求体（同步铺 urlencoded 信封的接口判型）——
+ *  urlencoded 信封自动落 Body 页签的判定口径 */
+function isUrlencodedDefinition(doc: EndpointDoc | null | undefined): boolean {
+  return doc?.requestBody?.contentType?.toLowerCase() === 'application/x-www-form-urlencoded'
 }
 
 /** 面包屑行：服务 › 分类 › 标题，段可点击＝在左栏树中定位并选中该节点 */
@@ -685,16 +698,20 @@ export function EndpointEditor({ tab }: { tab: EndpointTabMeta }) {
 
   // 页签选中态按 tabId 记忆（tabs store）：切 Tab 重挂载后恢复上次页签。
   // 无记忆时的默认页签是渲染期输入派生（不落状态、无 effect 补写）：
-  // form-data 接口（定义侧声明 multipart / formData）且 body 草稿呈现
-  // form-data 信封（同步铺行）时自动落 Body——form 行已铺好、file 行直接
-  // 可选文件。行编辑不改 kind，页签不会在编辑中途被拽走；类型切换发生在
-  // Body 页签内，切换前 changeBodyKind 先把页签记忆钉在 Body，派生值不
-  // 因 kind 变化翻回 Params；body 草稿是其他内容（none / json / text 等
-  // ＝用户已有草稿）或非 form-data 定义时维持 Params 默认，不被强制切换
+  // form 系接口（定义侧声明 multipart / formData / urlencoded）且 body 草稿
+  // 呈现对应 form 信封（同步铺行）时自动落 Body——form 行已铺好、file 行
+  // 直接可选文件、urlencoded 行直接可填。行编辑不改 kind，页签不会在编辑
+  // 中途被拽走；类型切换发生在 Body 页签内，切换前 changeBodyKind 先把
+  // 页签记忆钉在 Body，派生值不因 kind 变化翻回 Params；body 草稿是其他
+  // 内容（none / json / text 等＝用户已有草稿）或定义与信封 kind 不成对
+  // 时维持 Params 默认，不被强制切换
   const storedEditorTab = useTabsStore((s) => s.editorTabs[tab.id])
   const editorTab =
     storedEditorTab ??
-    (bodyView.kind === 'form-data' && isFormDataDefinition(docQuery.data) ? 'body' : 'params')
+    ((bodyView.kind === 'form-data' && isFormFamilyDefinition(docQuery.data)) ||
+    (bodyView.kind === 'urlencoded' && isUrlencodedDefinition(docQuery.data))
+      ? 'body'
+      : 'params')
   // 格式化可用性按类型派生：json 需内容解析合法；xml 内容非空即可
   // （XML 无解析失败概念，畸形输入由格式化器原样返回）。hint 只对禁用
   // 原因不同的类型给出：text 无需格式化、json 非法有专提示、xml 无

@@ -46,7 +46,7 @@ APilot 把接口、环境变量、请求历史和多步工作流收进一个本�
 ### CLI 与 Agent skill
 
 - 随应用附带的 `apilot` CLI 在任意终端读取并执行当前工作空间的接口与工作流（见[命令行使用](#命令行使用)）。
-- [`skills/apilot/`](./skills/apilot/SKILL.md) 提供英文 Agent skill，教编码 agent 使用 CLI。
+- [`skills/apilot/`](./skills/apilot/SKILL.md) 提供中文 Agent skill，教编码 agent 使用 CLI。
 
 ## 下载安装
 
@@ -69,16 +69,18 @@ APilot 把接口、环境变量、请求历史和多步工作流收进一个本�
 
 ```bash
 apilot --json project info
+apilot --json project list              # 全部工作空间，当前空间带标记
 apilot --json api list                  # 只读查看
 apilot --json api get "POST /login"
 apilot --json api run "POST /login" --query verbose=1
 apilot --json workflow validate <id>
 apilot --json workflow run <id>
+apilot --json workflow save <id> --file graph.json   # 把修改后的工作流图写回
 ```
 
 - `--json` 切换到稳定的 JSON 契约，配套明确的 exit code；敏感值默认掩码，需要查看具体值时显式传 `--show-secrets`。
 - `--workspace <name-or-id>` 可为单条命令指定工作空间；切换当前工作空间在应用内完成。
-- CLI 负责读取与执行；接口、工作流、变量的编辑都在应用内进行。
+- CLI 负责读取与执行；`workflow save` 是唯一的编辑通道（把修改后的工作流图从文件写回），接口、变量与 Swagger 同步的编辑仍在应用内进行。应用里正打开该工作流时先关闭其标签页再让 CLI 编辑，避免应用随后保存覆盖 CLI 的写入。
 
 ### Agent skill
 

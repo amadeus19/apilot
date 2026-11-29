@@ -18,10 +18,6 @@
 //!   （委托 `ProbeService::refresh_in_background` 单点，经 TaskRegistry
 //!   登记、后台不阻塞返回；拉取失败零重探）。
 
-// lib.rs 的 invoke_handler 注册行由调度者验收时统一挂载，挂载前拉取命令
-// 链路无引用面（services 模块私有）；挂载后本属性无害。
-#![allow(dead_code)]
-
 use std::sync::Arc;
 use std::time::Instant;
 

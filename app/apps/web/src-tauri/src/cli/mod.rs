@@ -82,7 +82,7 @@ async fn execute(cli: Cli) -> i32 {
         return 0;
     };
     // 权限拦截：clap 解析后、分发前统一入口（Core Service 不感知权限）
-    if let Err(err) = authorize(command.permission()) {
+    if let Err(err) = authorize(command.permission(), &command) {
         return out.failure(&err);
     }
     let ctx = match assemble().await {
@@ -103,16 +103,20 @@ async fn assemble() -> Result<AppContext, crate::error::AppError> {
     AppContext::new(data_dir).await
 }
 
-/// 默认策略：READ/EXECUTE 恒允许；WRITE 可配但配置未落地前按拒
-/// （fail-closed，权限配置落点随首批写命令另定）；
-/// DANGEROUS 恒拒（硬编码，不接受配置放行）。
-fn authorize(level: PermissionLevel) -> Result<(), AppError> {
+/// 默认策略：READ/EXECUTE 恒允许；WRITE 按命令组分流——工作流组放行
+/// （整图保存是当前唯一的 CLI 写面），其余组 fail-closed（权限配置落点
+/// 未定，新增写命令须先裁决所属组的默认策略）；DANGEROUS 恒拒（硬编码，
+/// 不接受配置放行，任何组不豁免）。
+fn authorize(level: PermissionLevel, command: &Commands) -> Result<(), AppError> {
     match level {
         PermissionLevel::Read | PermissionLevel::Execute => Ok(()),
-        PermissionLevel::Write => Err(AppError::new(
-            codes::PERMISSION_DENIED,
-            "write commands require permission configuration (not yet available)",
-        )),
+        PermissionLevel::Write => match command {
+            Commands::Workflow(_) => Ok(()),
+            _ => Err(AppError::new(
+                codes::PERMISSION_DENIED,
+                "write commands require permission configuration (not yet available)",
+            )),
+        },
         PermissionLevel::Dangerous => Err(AppError::new(
             codes::PERMISSION_DENIED,
             "dangerous commands are rejected by the default policy",
@@ -148,7 +152,7 @@ impl Commands {
     fn permission(&self) -> PermissionLevel {
         match self {
             Commands::Project(project) => match project.command {
-                project::ProjectSub::Info => PermissionLevel::Read,
+                project::ProjectSub::Info | project::ProjectSub::List => PermissionLevel::Read,
             },
             Commands::Api(api) => match api.command {
                 api::ApiSub::List | api::ApiSub::Search { .. } | api::ApiSub::Get { .. } => {
@@ -161,6 +165,8 @@ impl Commands {
                 workflow::WorkflowSub::List
                 | workflow::WorkflowSub::Get { .. }
                 | workflow::WorkflowSub::Validate { .. } => PermissionLevel::Read,
+                // 写域（整图保存）：工作流组默认策略放行
+                workflow::WorkflowSub::Save { .. } => PermissionLevel::Write,
                 // 执行域（资源消耗动作）：默认策略允许
                 workflow::WorkflowSub::Run { .. } => PermissionLevel::Execute,
             },
@@ -183,6 +189,7 @@ async fn dispatch(
     let result = match command {
         Commands::Project(project) => match project.command {
             project::ProjectSub::Info => project::info(ctx, out, ws).await,
+            project::ProjectSub::List => project::list(ctx, out, ws).await,
         },
         Commands::Api(api) => match api.command {
             api::ApiSub::List => api::list(ctx, out, ws).await,
@@ -195,6 +202,9 @@ async fn dispatch(
         Commands::Workflow(workflow) => match workflow.command {
             workflow::WorkflowSub::List => workflow::list(ctx, out, ws).await,
             workflow::WorkflowSub::Get { id } => workflow::get(ctx, out, ws, &id).await,
+            workflow::WorkflowSub::Save { id, file } => {
+                workflow::save(ctx, out, ws, &id, &file).await
+            }
             workflow::WorkflowSub::Validate { id } => workflow::validate(ctx, out, ws, &id).await,
             workflow::WorkflowSub::Run { id } => workflow::run(ctx, out, ws, &id).await,
         },
@@ -343,9 +353,9 @@ mod tests {
         let leaves: BTreeSet<String> = command_surface::leaf_paths(&command_surface::root())
             .into_iter()
             .collect();
-        // 枚举器自身的独立锚点：四命令组展开恰为十个叶子，防止枚举漏叶与
+        // 枚举器自身的独立锚点：四命令组展开恰为十二个叶子，防止枚举漏叶与
         // 夹具漏条目恰好同向而相互掩盖
-        assert_eq!(leaves.len(), 10, "叶子命令全集：{leaves:?}");
+        assert_eq!(leaves.len(), 12, "叶子命令全集：{leaves:?}");
 
         let fixture_commands: BTreeSet<String> =
             fixture.commands.iter().map(|e| e.command.clone()).collect();
@@ -529,12 +539,17 @@ mod tests {
             assert!(api_names.contains(&name), "api 组缺 {name}");
         }
         let project = cmd.find_subcommand("project").expect("project subcommand");
-        assert!(project.get_subcommands().any(|c| c.get_name() == "info"));
+        for name in ["info", "list"] {
+            assert!(
+                project.get_subcommands().any(|c| c.get_name() == name),
+                "project 组缺 {name}"
+            );
+        }
         let workflow = cmd
             .find_subcommand("workflow")
             .expect("workflow subcommand");
         let workflow_names: Vec<&str> = workflow.get_subcommands().map(|c| c.get_name()).collect();
-        for name in ["list", "get", "validate", "run"] {
+        for name in ["list", "get", "save", "validate", "run"] {
             assert!(workflow_names.contains(&name), "workflow 组缺 {name}");
         }
         // run 组仅余 status（工作流执行状态查询；历史查询子命令已下架）
@@ -627,11 +642,12 @@ mod tests {
         assert_eq!(cmd.get_version(), Some(env!("CARGO_PKG_VERSION")));
     }
 
-    /// 四读命令全部映射 READ（权限表与命令树同源，编译器穷尽性兜底新增命令）。
+    /// 五读命令全部映射 READ（权限表与命令树同源，编译器穷尽性兜底新增命令）。
     #[test]
-    fn four_read_commands_map_to_read_level() {
+    fn read_commands_map_to_read_level() {
         for args in [
             vec!["apilot", "project", "info"],
+            vec!["apilot", "project", "list"],
             vec!["apilot", "api", "list"],
             vec!["apilot", "api", "search", "用户"],
             vec!["apilot", "api", "get", "GET /users"],
@@ -639,7 +655,10 @@ mod tests {
             let cli = Cli::try_parse_from(args.clone()).unwrap();
             let command = cli.command.expect("subcommand must parse");
             assert_eq!(command.permission(), PermissionLevel::Read, "{args:?}");
-            assert!(authorize(command.permission()).is_ok(), "{args:?}");
+            assert!(
+                authorize(command.permission(), &command).is_ok(),
+                "{args:?}"
+            );
         }
     }
 
@@ -650,18 +669,39 @@ mod tests {
         let cli = Cli::try_parse_from(["apilot", "api", "run", "GET /users"]).unwrap();
         let command = cli.command.expect("subcommand must parse");
         assert_eq!(command.permission(), PermissionLevel::Execute);
-        assert!(authorize(command.permission()).is_ok());
+        assert!(authorize(command.permission(), &command).is_ok());
     }
 
-    /// 拒绝路径：WRITE（配置未落地 fail-closed）与 DANGEROUS（恒拒）均
-    /// PERMISSION_DENIED，经 exit 映射为 5。
+    /// 授权默认策略：workflow save 如实定级 WRITE 且默认放行（写权限按
+    /// 命令组分流，工作流组整图保存是当前唯一的 CLI 写面）；其余组的
+    /// WRITE 与 DANGEROUS（任何组不豁免）仍拒——PERMISSION_DENIED 经
+    /// exit 映射为 5。
     #[test]
-    fn write_and_dangerous_levels_are_rejected_with_permission_denied() {
-        for level in [PermissionLevel::Write, PermissionLevel::Dangerous] {
-            let err = authorize(level).unwrap_err();
-            assert_eq!(err.code, codes::PERMISSION_DENIED, "{level:?}");
-            assert_eq!(error::exit_code_for(&err.code), 5);
-        }
-        assert!(authorize(PermissionLevel::Execute).is_ok());
+    fn default_policy_allows_workflow_save_and_rejects_other_write_and_dangerous() {
+        // workflow save：WRITE 定级 + 默认放行
+        let cli =
+            Cli::try_parse_from(["apilot", "workflow", "save", "wf_x", "--file", "graph.json"])
+                .unwrap();
+        let command = cli.command.expect("subcommand must parse");
+        assert_eq!(command.permission(), PermissionLevel::Write);
+        assert!(authorize(command.permission(), &command).is_ok());
+
+        // 其余组的 WRITE：fail-closed 拒绝（用 api 组命令代表非工作流组）
+        let api = Cli::try_parse_from(["apilot", "api", "list"])
+            .unwrap()
+            .command
+            .expect("subcommand must parse");
+        let err = authorize(PermissionLevel::Write, &api).unwrap_err();
+        assert_eq!(err.code, codes::PERMISSION_DENIED);
+        assert_eq!(error::exit_code_for(&err.code), 5);
+
+        // DANGEROUS：恒拒，工作流组不豁免
+        let err = authorize(PermissionLevel::Dangerous, &command).unwrap_err();
+        assert_eq!(err.code, codes::PERMISSION_DENIED);
+        assert_eq!(error::exit_code_for(&err.code), 5);
+
+        // READ / EXECUTE 恒允许（既有口径不变）
+        assert!(authorize(PermissionLevel::Read, &api).is_ok());
+        assert!(authorize(PermissionLevel::Execute, &api).is_ok());
     }
 }

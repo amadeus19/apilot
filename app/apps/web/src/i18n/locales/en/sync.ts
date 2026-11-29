@@ -31,6 +31,7 @@ export const sync = {
     runSkipped: 'Skipped',
     runCancelled: 'Cancelled',
     cancelFetch: 'Cancel',
+    skipQueued: 'Skip',
     runningCloseHint: 'Closing cancels remaining fetches, nothing will be written',
     allSkippedTitle: 'Every selected service was skipped',
     allSkippedHint:
