@@ -26,12 +26,13 @@ use super::output::Output;
 use crate::app_context::AppContext;
 use crate::domain::redact;
 use crate::domain::workflow::{
-    Workflow, WorkflowGraph, WorkflowNodeConfig, masked_graph_for_display,
+    Workflow, WorkflowGraph, for_each_sensitive_override_row, masked_graph_for_display,
 };
 use crate::domain::workflow_execution::{STATUS_CANCELLED, STATUS_FAILED, STATUS_PASSED};
 use crate::domain::workflow_validation::blocks_execution;
 use crate::error::AppError;
 use crate::error::codes;
+use crate::services::workflow::WorkflowDto;
 use crate::services::workflow_engine::{self, WorkflowEngineCtx, WorkflowExecutionDto};
 use crate::services::{workflow, workflow_validate};
 
@@ -100,7 +101,14 @@ pub(crate) async fn get(
     scoped_row(ctx, ws, id).await?;
     let mut dto = workflow::load(&ctx.db.pool, id).await?;
     dto.graph = output_graph(&dto.graph, out.show_secrets());
-    let value = serde_json::to_value(&dto)
+    print_workflow_dto(out, &dto)
+}
+
+/// get / save 共用的输出段（data 包络＋同一组键值行）：DTO 序列化进
+/// `data`，Human 键值行取 id / name / 节点数 / 边数 / 时间戳。两命令输出
+/// 同构，渲染单点保证契约不漂移。
+fn print_workflow_dto(out: &Output, dto: &WorkflowDto) -> Result<(), AppError> {
+    let value = serde_json::to_value(dto)
         .map_err(|err| AppError::internal(format!("workflow dto encode failed: {err}")))?;
 
     let graph = &dto.graph;
@@ -131,27 +139,14 @@ pub(crate) async fn save(
     // workspace_id 条件），`--workspace` 对写生效靠此处先行——跨空间 id
     // 与不存在同报 `WORKFLOW_NOT_FOUND`（exit 3）
     scoped_row(ctx, ws, id).await?;
-    let text = super::api::read_text_file("file", file)?;
-    let graph = parse_graph_payload(&text)?;
-    reject_masked_rows(&graph)?;
+    let text = super::read_text_file("file", file)?;
+    let mut graph = parse_graph_payload(&text)?;
+    reject_masked_rows(&mut graph)?;
     let mut dto = workflow::save(&ctx.db.pool, id, &graph).await?;
     // 输出与 `workflow get` 同构（data 包络＋同一键值行）：保存后的图按
     // 展示口径脱敏（掩码判定与 get 同源），`--show-secrets` 放行明文
     dto.graph = output_graph(&dto.graph, out.show_secrets());
-    let value = serde_json::to_value(&dto)
-        .map_err(|err| AppError::internal(format!("workflow dto encode failed: {err}")))?;
-
-    let graph = &dto.graph;
-    let entries = [
-        ("id", dto.id.clone()),
-        ("name", dto.name.clone()),
-        ("nodes", graph.nodes.len().to_string()),
-        ("edges", graph.edges.len().to_string()),
-        ("created_at", dto.created_at.clone()),
-        ("updated_at", dto.updated_at.clone()),
-    ];
-    out.success_kv(&value, &entries);
-    Ok(())
+    print_workflow_dto(out, &dto)
 }
 
 /// `--file` 内容的图解析：接受三种形态——整图对象（`WorkflowGraph` 的
@@ -178,29 +173,30 @@ fn parse_graph_payload(text: &str) -> Result<WorkflowGraph, AppError> {
         .map_err(|err| invalid(format!("--file is not a valid workflow graph: {err}")))
 }
 
-/// 写侧掩码闸门：与 get 的脱敏投影同源（同一判定谓词
-/// `redact::is_sensitive_header`、遍历同类行——请求节点的 query 与
-/// path_params），敏感名行的值恰为掩码字面量即拒绝：该值来自默认脱敏的
-/// get 输出，回写会把展示掩码落库顶掉明文。非敏感行的 `***` 字面值与
-/// body 槽位（非机密语义）不参与判定，不误伤。
-fn reject_masked_rows(graph: &WorkflowGraph) -> Result<(), AppError> {
-    for node in &graph.nodes {
-        if let WorkflowNodeConfig::Request(config) = &node.config {
-            for row in config.query.iter().chain(config.path_params.iter()) {
-                if redact::is_sensitive_header(&row.name) && row.value == redact::MASK {
-                    return Err(AppError::new(
-                        codes::INVALID_ARGUMENT,
-                        format!(
-                            "override row \"{}\" in node {} still carries the display mask; \
-                             re-fetch the graph with --show-secrets before saving",
-                            row.name, node.id
-                        ),
-                    ));
-                }
-            }
+/// 写侧掩码闸门：与 get 的脱敏投影同源——同一机密覆写行遍历单点
+/// [`for_each_sensitive_override_row`]（同节点范围、同槽位、同判定谓词），
+/// 敏感名行的值恰为掩码字面量即拒绝：该值来自默认脱敏的 get 输出，回写
+/// 会把展示掩码落库顶掉明文。非敏感行的 `***` 字面值与 body 槽位（非机密
+/// 语义）不参与判定，不误伤。遍历单点为可变面，本闸门只读不改值；命中
+/// 首条违规行即定错误（与逐行短路语义一致）。
+fn reject_masked_rows(graph: &mut WorkflowGraph) -> Result<(), AppError> {
+    let mut violation: Option<AppError> = None;
+    for_each_sensitive_override_row(graph, |node_id, row| {
+        if violation.is_none() && row.value == redact::MASK {
+            violation = Some(AppError::new(
+                codes::INVALID_ARGUMENT,
+                format!(
+                    "override row \"{}\" in node {} still carries the display mask; \
+                     re-fetch the graph with --show-secrets before saving",
+                    row.name, node_id
+                ),
+            ));
         }
+    });
+    match violation {
+        Some(err) => Err(err),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// `apilot workflow validate`：执行前校验全清单（合法性是数据，exit 0）。
@@ -691,7 +687,7 @@ mod tests {
     fn reject_masked_rows_blocks_only_sensitive_mask_literals() {
         // 敏感名 query 行带掩码字面量：拒绝
         let err =
-            reject_masked_rows(&save_test_graph(redact::MASK, "application/json")).unwrap_err();
+            reject_masked_rows(&mut save_test_graph(redact::MASK, "application/json")).unwrap_err();
         assert_eq!(err.code, codes::INVALID_ARGUMENT);
         assert_eq!(crate::cli::error::exit_code_for(&err.code), 2);
         assert!(
@@ -709,19 +705,19 @@ mod tests {
             }];
         }
         assert!(
-            reject_masked_rows(&graph).is_err(),
+            reject_masked_rows(&mut graph).is_err(),
             "path_params 行在闸门内"
         );
 
         // 敏感行明文 + 非敏感行掩码字面量：不误伤
-        reject_masked_rows(&save_test_graph("Bearer tok", redact::MASK)).unwrap();
+        reject_masked_rows(&mut save_test_graph("Bearer tok", redact::MASK)).unwrap();
 
         // body 槽位的掩码字面量不参与判定（body 非机密槽位语义）
         let mut graph = save_test_graph("Bearer tok", "application/json");
         if let WorkflowNodeConfig::Request(config) = &mut graph.nodes[1].config {
             config.body = Some(redact::MASK.to_owned());
         }
-        reject_masked_rows(&graph).unwrap();
+        reject_masked_rows(&mut graph).unwrap();
     }
 
     /// 保存链路接线：文件图整图写回（graph 列更新为文件内容）；掩码闸门

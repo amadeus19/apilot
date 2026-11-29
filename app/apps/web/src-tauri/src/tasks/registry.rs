@@ -68,18 +68,12 @@ impl TaskRegistry {
         Fut: Future<Output = ()> + Send + 'static,
     {
         let mut inner = self.lock();
-        if inner.closed {
-            return Err(AppError::new(
-                crate::error::codes::SHUTDOWN_IN_PROGRESS,
-                "registry is closed, refusing new task",
-            ));
-        }
+        Self::check_open(&inner)?;
         if inner.tasks.contains_key(key) {
-            return Err(AppError::new(
-                crate::error::codes::TASK_KEY_EXISTS,
+            return Err(Self::task_key_exists_error(
+                key,
                 format!("task key already registered: {key}"),
-            )
-            .with_details(serde_json::json!({ "key": key })));
+            ));
         }
         Self::register_entry(&mut inner, key, make);
         Ok(())
@@ -112,25 +106,40 @@ impl TaskRegistry {
         Fut: Future<Output = ()> + Send + 'static,
     {
         let mut inner = self.lock();
+        Self::check_open(&inner)?;
+        if inner
+            .tasks
+            .get(key)
+            .is_some_and(|entry| !entry.handle.is_finished())
+        {
+            return Err(Self::task_key_exists_error(
+                key,
+                format!("task key already in flight: {key}"),
+            ));
+        }
+        Self::register_entry(&mut inner, key, make);
+        Ok(())
+    }
+
+    /// closed 拒入检查（spawn 与 spawn_or_replace 共用的入口闸）：shutdown
+    /// 置位后拒绝一切新 spawn。同键占用判定规则两入口不同，由调用方各自
+    /// 完成。
+    fn check_open(inner: &RegistryInner) -> Result<(), AppError> {
         if inner.closed {
             return Err(AppError::new(
                 crate::error::codes::SHUTDOWN_IN_PROGRESS,
                 "registry is closed, refusing new task",
             ));
         }
-        if inner
-            .tasks
-            .get(key)
-            .is_some_and(|entry| !entry.handle.is_finished())
-        {
-            return Err(AppError::new(
-                crate::error::codes::TASK_KEY_EXISTS,
-                format!("task key already in flight: {key}"),
-            )
-            .with_details(serde_json::json!({ "key": key })));
-        }
-        Self::register_entry(&mut inner, key, make);
         Ok(())
+    }
+
+    /// `TASK_KEY_EXISTS` 错误构造单点（details 携带 key）：文案由调用方
+    /// 传入——spawn 报 already registered、spawn_or_replace 报 already
+    /// in flight。
+    fn task_key_exists_error(key: &str, message: impl Into<String>) -> AppError {
+        AppError::new(crate::error::codes::TASK_KEY_EXISTS, message)
+            .with_details(serde_json::json!({ "key": key }))
     }
 
     /// 锁内登记：启动任务并写入条目。closed 与同键占用判定由调用方完成
@@ -241,6 +250,20 @@ impl TaskRegistry {
             ))
             .await;
         }
+    }
+}
+
+/// `TASK_KEY_EXISTS` 错误的命令侧文案替换：registry 报错自带 details（含
+/// key），命令换用户文案时经此保留原错误 code 与 details、只替换 message；
+/// 其余错误原样返回（SHUTDOWN_IN_PROGRESS 等不受影响）。IPC 错误码与
+/// details 结构不变。
+pub fn task_key_exists_with_message(err: AppError, message: impl Into<String>) -> AppError {
+    if err.code == crate::error::codes::TASK_KEY_EXISTS {
+        let mut replaced = AppError::new(crate::error::codes::TASK_KEY_EXISTS, message);
+        replaced.details = err.details;
+        replaced
+    } else {
+        err
     }
 }
 
@@ -534,5 +557,24 @@ mod tests {
             .spawn_or_replace("test:1", |_token| async move {})
             .unwrap_err();
         assert_eq!(err.code, "SHUTDOWN_IN_PROGRESS");
+    }
+
+    /// TASK_KEY_EXISTS 文案替换：code 与 details（含 key）保留、只换
+    /// message；其余错误码原样返回。
+    #[test]
+    fn task_key_exists_with_message_replaces_text_keeps_code_and_details() {
+        let err = TaskRegistry::task_key_exists_error("sync:fetch:s1", "original text");
+        let replaced = task_key_exists_with_message(err, "user facing text");
+        assert_eq!(replaced.code, "TASK_KEY_EXISTS");
+        assert_eq!(replaced.message, "user facing text");
+        assert_eq!(
+            replaced.details,
+            Some(serde_json::json!({ "key": "sync:fetch:s1" }))
+        );
+
+        let untouched = AppError::new(crate::error::codes::SHUTDOWN_IN_PROGRESS, "closed");
+        let passthrough = task_key_exists_with_message(untouched, "unused");
+        assert_eq!(passthrough.code, "SHUTDOWN_IN_PROGRESS");
+        assert_eq!(passthrough.message, "closed");
     }
 }

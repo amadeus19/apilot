@@ -338,6 +338,8 @@ describe('useUpdateFlow：下载停滞计时器', () => {
     const nextGate = inFlightDownload()
     void useUpdateFlow.getState().startDownload('0.1.6')
     await vi.advanceTimersByTimeAsync(0)
+    // 重新发起已清理旧停滞计时器（新停滞计时器待首个下载事件才起算）
+    expectNoPendingTimers()
     useUpdateFlow.getState().applyProgress({
       stage: 'connecting',
       received: 0,
@@ -491,6 +493,27 @@ describe('useUpdateFlow：下载停滞计时器', () => {
     gate.reject(ipcError('CANCELLED'))
     await vi.advanceTimersByTimeAsync(0)
 
+    await expectNewRoundUnaffected()
+  })
+
+  it('verifying 落定清理停滞计时器：进入校验准备后无悬挂计时器', () => {
+    vi.useFakeTimers()
+    seedDownloading()
+    // 字节收齐推入 verifying：阶段离开下载中，停滞计时器随落定清理
+    useUpdateFlow.getState().applyProgress({
+      stage: 'verifying',
+      received: 1_000_000,
+      total: 1_000_000,
+    })
+    expect(useUpdateFlow.getState().phase).toBe('preparing')
+    expectNoPendingTimers()
+  })
+
+  it('重新发起下载清理停滞计时器：新一轮下载不被旧计时器归零', async () => {
+    vi.useFakeTimers()
+    seedDownloading()
+    // 播种取消离场态（落定路径之外的计时器残留竞态）：重新发起入口先行清理
+    useUpdateFlow.setState({ phase: 'cancelled' })
     await expectNewRoundUnaffected()
   })
 

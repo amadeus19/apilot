@@ -38,8 +38,8 @@ import {
  * 行序即行 JSON 序（发送序）；行首拖拽把手（HTML5 原生拖拽，键盘 Alt+↑/↓ 同效）、
  * 行级启停（path 参数行为结构必需，以只读芯片代替启停勾选）。「批量编辑」纯文字
  * 按钮悬浮表头行右端（脱离 flex 流），悬浮表格区才显形，键盘聚焦同样显形。
- * 窄容器兜底：值与说明两列各持 min-w-24 可读下限不压缩，内容超出容器宽时由
- * 表格滚动容器横向滚动（列头与行同宽对齐，滚动同步）。
+ * 窄容器兜底：值与说明两列各持可读下限（COLUMN_MIN_WIDTH_CLASS）不压缩，内容
+ * 超出容器宽时由表格滚动容器横向滚动（列头与行同宽对齐，滚动同步）。
  *
  * 行补全：数据行尾常驻一行占位行（数据为空亦有之）——参数名输入即转正为数据行、
  * 底部再续新占位行；占位行不可移除（无移除钮），值 / 类型 / 说明锁定至转正后。
@@ -110,6 +110,10 @@ function reconcileIdRows(prev: IdRowsState, parsed: KvRow[] | null): IdRowsState
 
 /** 行类型缺省显示值：语义默认 string 只落在显示层（行数据缺失不携带） */
 const DEFAULT_ROW_TYPE = 'string'
+
+/** 值与说明两列的可读下限类名：窄容器下不压缩到文字重叠，超出宽度由表格
+ *  滚动容器横向滚动承载（类名字面量完整出现在源码，Tailwind 依此生成规则） */
+const COLUMN_MIN_WIDTH_CLASS = 'min-w-24'
 
 /** 文件路径的 basename（Windows 反斜杠与 POSIX 正斜杠分隔都容忍；仅显示用，
  *  行 value 恒持完整路径） */
@@ -300,8 +304,9 @@ function KvRowLine({
       {isFileRow ? (
         // file 行值格：完整路径只经系统选择器落入（「选择文件」单选、不限
         // 扩展），显示用 basename、title 悬停全路径；无值时仅显示入口。
-        // min-w-24 与文本值列同一可读下限（窄容器不压缩，超出由滚动容器承载）
-        <div className="flex h-7 min-w-24 flex-1 items-center gap-1.5">
+        // 值格与文本值列同一可读下限（COLUMN_MIN_WIDTH_CLASS，窄容器不压缩，
+        // 超出由滚动容器承载）
+        <div className={`flex h-7 ${COLUMN_MIN_WIDTH_CLASS} flex-1 items-center gap-1.5`}>
           <Button
             type="button"
             variant="ghost"
@@ -339,7 +344,7 @@ function KvRowLine({
           disabled={isPlaceholder}
           workspaceId={maskValue || isPlaceholder ? null : suggestWorkspaceId}
           className={cn(
-            'h-7 min-w-24 flex-1 border-transparent font-mono text-xs hover:border-input',
+            `h-7 ${COLUMN_MIN_WIDTH_CLASS} flex-1 border-transparent font-mono text-xs hover:border-input`,
             maskValue && 'text-muted-foreground',
           )}
         />
@@ -377,7 +382,7 @@ function KvRowLine({
         disabled={isPlaceholder}
         // 单行截断承载超长省略：title 悬停全文，聚焦后可完整编辑
         title={row.description === '' ? undefined : row.description}
-        className="h-7 min-w-24 flex-1 border-transparent font-mono text-xs hover:border-input"
+        className={`h-7 ${COLUMN_MIN_WIDTH_CLASS} flex-1 border-transparent font-mono text-xs hover:border-input`}
       />
       {isPlaceholder ? (
         // 占位行不可移除：移除钮位留空壳保列几何
@@ -400,8 +405,8 @@ function KvRowLine({
 
 /** 表格列头行：列标题按宿主面收敛——类型列仅在 allowedTypes 存在时出现；
  *  列几何与内容行共享同一套固定段宽度（把手 w-5 / 启停 w-6 / 参数名 w-40 /
- *  类型 w-24 / 移除钮位 w-7），值与说明两列 flex-1 且同以 min-w-24 为可读
- *  下限（窄容器下列不压缩到文字重叠，剩余空间分配仍逐列一致）。
+ *  类型 w-24 / 移除钮位 w-7），值与说明两列 flex-1 且同以 COLUMN_MIN_WIDTH_CLASS
+ *  为可读下限（窄容器下列不压缩到文字重叠，剩余空间分配仍逐列一致）。
  *  列头文字 pl-2.5 与行内输入框框内左缘对齐（Input / SelectTrigger 框内左
  *  padding 同为 pl-2.5）；操作列头不出文字（移除语义由行尾钮自明），右端
  *  「批量编辑」纯文字按钮 absolute 浮于行尾，不进 flex 流（否则表头固定尾段
@@ -423,11 +428,13 @@ function KvHeaderRow({
       <span className="w-5 shrink-0" />
       <span className="w-6 shrink-0" />
       <span className={cn(label, 'w-40 text-left')}>{t('editor.kvColumnName')}</span>
-      <span className={cn(label, 'min-w-24 flex-1 text-left')}>{t('editor.kvColumnValue')}</span>
+      <span className={cn(label, `${COLUMN_MIN_WIDTH_CLASS} flex-1 text-left`)}>
+        {t('editor.kvColumnValue')}
+      </span>
       {hasTypeColumn && (
         <span className={cn(label, 'w-24 text-left')}>{t('editor.kvColumnType')}</span>
       )}
-      <span className={cn(label, 'min-w-24 flex-1 text-left')}>
+      <span className={cn(label, `${COLUMN_MIN_WIDTH_CLASS} flex-1 text-left`)}>
         {t('editor.kvColumnDescription')}
       </span>
       {/* 定宽对齐行尾移除钮（size-7）；无列头文字，批量编辑钮悬浮其上 */}
@@ -588,8 +595,9 @@ export function KvEditor({
   return (
     <div className={cn('group/kv flex flex-col p-3', className)}>
       {/* 横向滚动边界：表格内容（列头行＋数据行＋占位行）在此容器内横向滚动，
-          不向上撑破请求面板。窄容器下各行 min-content（固定段＋弹性列 min-w-24
-          下限之和）超出容器宽即出滚动条；容器充足时无滚动条、表现与常规一致 */}
+          不向上撑破请求面板。窄容器下各行 min-content（固定段＋弹性列可读下限
+          COLUMN_MIN_WIDTH_CLASS 之和）超出容器宽即出滚动条；容器充足时无滚动
+          条、表现与常规一致 */}
       <div className="flex min-w-0 flex-col gap-1 overflow-x-auto" data-testid="kv-table-scroll">
         <KvHeaderRow
           hasTypeColumn={hasTypeColumn}

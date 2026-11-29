@@ -35,9 +35,9 @@ use crate::domain::sync::model::{UnifiedOperation, UnifiedParamLocation, Unified
 use crate::domain::sync::plan::{SyncAction, SyncActionKind};
 use crate::domain::user_data::UserDataInput;
 use crate::domain::user_data_codec::{
-    BodyEnvelopeKind, empty_object_as_empty_rows, parse_body_envelope, parse_kv_rows,
-    scaffold_kv_row, serialize_kv_rows, write_form_data_envelope, write_json_envelope,
-    write_urlencoded_envelope,
+    BodyEnvelopeKind, body_envelope_kind, empty_object_as_empty_rows, parse_body_envelope,
+    parse_kv_rows, scaffold_kv_row, serialize_kv_rows, write_form_data_envelope,
+    write_json_envelope, write_urlencoded_envelope,
 };
 use crate::error::AppError;
 use crate::infrastructure::{category_repo, snapshot_repo, user_data_repo};
@@ -211,57 +211,51 @@ pub async fn apply(
             continue;
         };
         let existing_row = user_data_repo::get(&mut *tx, service_id, &op.key).await?;
-        // form 归位的激活门槛：定义声明 form-data 请求体，且用户 body 可写
-        // form（无 body 列或已是 form-data 信封）。body 是用户其他内容
-        // （none / 文本系 / urlencoded 信封、legacy 纯文本、非法信封）＝用户
-        // 有意选择，formData 参数维持铺 params 的现状——归位不得以丢值为
-        // 代价（params 迁移只在 body 可承接时发生）
-        let form_active = is_form_data_operation(op)
-            && existing_row
-                .as_ref()
-                .and_then(|d| d.body.as_deref())
-                .map_or(true, |text| {
-                    parse_body_envelope(text)
-                        .is_some_and(|envelope| envelope.kind == BodyEnvelopeKind::FormData)
-                });
-        // urlencoded 铺行的激活门槛：定义声明 urlencoded 请求体，且用户 body
-        // 可承接（无 body 列、urlencoded 信封，或存量 form-data 信封——
-        // urlencoded 判型前铺行的形态，对齐保留原 kind 不改写）。其余形态
-        // （none / 文本系 / legacy）＝用户有意选择，整列不触碰，formData
-        // 参数维持铺 params
-        let urlencoded_active = is_urlencoded_operation(op)
-            && existing_row
-                .as_ref()
-                .and_then(|d| d.body.as_deref())
-                .map_or(true, |text| {
-                    parse_body_envelope(text).is_some_and(|envelope| {
-                        matches!(
-                            envelope.kind,
-                            BodyEnvelopeKind::FormUrlEncoded | BodyEnvelopeKind::FormData
-                        )
-                    })
-                });
-        // 三路分流：form / urlencoded 激活时 formData 参数退出 params 对齐集
-        // （归位 body 行，行定义由 align_form_body_value 从 op 取），其余按
-        // header / 行参数拆分——headers 列对齐、params 列对齐
+        let user_body = existing_row.as_ref().and_then(|d| d.body.as_deref());
+        // form 归位的激活门槛：form-data 定义 + 用户 body 可承接（无 body
+        // 列或已是 form-data 信封）；其余形态＝用户有意选择，formData 参数
+        // 维持铺 params——归位不得以丢值为代价（params 迁移只在 body 可
+        // 承接时发生）
+        let form_active = form_alignment_active(
+            op,
+            user_body,
+            is_form_data_operation,
+            &[BodyEnvelopeKind::FormData],
+        );
+        // urlencoded 铺行的激活门槛：urlencoded 定义 + 用户 body 可承接
+        // （无 body 列、urlencoded 信封，或存量 form-data 信封——urlencoded
+        // 判型前铺行的形态，对齐保留原 kind 不改写）
+        let urlencoded_active = form_alignment_active(
+            op,
+            user_body,
+            is_urlencoded_operation,
+            &[BodyEnvelopeKind::FormUrlEncoded, BodyEnvelopeKind::FormData],
+        );
+        // 三路分流先求 form 系 seed kind：form / urlencoded 激活时 formData
+        // 参数退出 params 对齐集（归位 body 行，行定义由 align_form_body_value
+        // 从 op 取），其余按 header / 行参数拆分——headers 列对齐、params
+        // 列对齐
+        let form_seed_kind = if form_active {
+            Some(BodyEnvelopeKind::FormData)
+        } else if urlencoded_active {
+            Some(BodyEnvelopeKind::FormUrlEncoded)
+        } else {
+            None
+        };
         let rest: Vec<&UnifiedParameter> = op
             .parameters
             .iter()
-            .filter(|p| {
-                !((form_active || urlencoded_active)
-                    && p.location == UnifiedParamLocation::FormData)
-            })
+            .filter(|p| !(form_seed_kind.is_some() && p.location == UnifiedParamLocation::FormData))
             .collect();
         let (row_params, header_params): (Vec<&UnifiedParameter>, Vec<&UnifiedParameter>) = rest
             .into_iter()
             .partition(|p| p.location != UnifiedParamLocation::Header);
-        let params_aligned = align_kv_rows(
-            existing_row
-                .as_ref()
-                .map(|d| d.params.as_str())
-                .unwrap_or("[]"),
-            &row_params,
-        );
+        // params 列文本：无用户数据行＝空行数组（对齐输入的最简形态）
+        let user_params = existing_row
+            .as_ref()
+            .map(|d| d.params.as_str())
+            .unwrap_or("[]");
+        let params_aligned = align_kv_rows(user_params, &row_params);
         let headers_aligned = align_kv_rows(
             existing_row
                 .as_ref()
@@ -269,28 +263,9 @@ pub async fn apply(
                 .unwrap_or("[]"),
             &header_params,
         );
-        let body_aligned = if form_active {
-            align_form_body_value(
-                existing_row.as_ref().and_then(|d| d.body.as_deref()),
-                existing_row
-                    .as_ref()
-                    .map(|d| d.params.as_str())
-                    .unwrap_or("[]"),
-                op,
-                BodyEnvelopeKind::FormData,
-            )
-        } else if urlencoded_active {
-            align_form_body_value(
-                existing_row.as_ref().and_then(|d| d.body.as_deref()),
-                existing_row
-                    .as_ref()
-                    .map(|d| d.params.as_str())
-                    .unwrap_or("[]"),
-                op,
-                BodyEnvelopeKind::FormUrlEncoded,
-            )
-        } else {
-            align_body_value(existing_row.as_ref().and_then(|d| d.body.as_deref()), op)
+        let body_aligned = match form_seed_kind {
+            Some(seed_kind) => align_form_body_value(user_body, user_params, op, seed_kind),
+            None => align_body_value(user_body, op),
         };
         let (params_final, headers_final, body_final) = match &existing_row {
             Some(ud) => (
@@ -524,6 +499,24 @@ fn is_urlencoded_operation(op: &UnifiedOperation) -> bool {
         .is_some_and(|b| is_urlencoded_media_type(&b.content_type))
 }
 
+/// form 系归位的激活判定（form-data 与 urlencoded 两路共形）：定义侧判型
+/// 成立，且用户 body 可承接——无 body 列，或已是「可承接 kind」之一的
+/// 信封（对齐时存量信封 kind 原样保留）。其余形态（none / 文本系信封 /
+/// legacy 纯文本 / 非法形态）＝用户有意选择，整列不触碰，formData 参数
+/// 维持铺 params——归位不得以丢值为代价。
+fn form_alignment_active(
+    op: &UnifiedOperation,
+    user_body: Option<&str>,
+    declares: fn(&UnifiedOperation) -> bool,
+    acceptable_kinds: &[BodyEnvelopeKind],
+) -> bool {
+    declares(op)
+        && user_body.map_or(true, |text| {
+            parse_body_envelope(text)
+                .is_some_and(|envelope| acceptable_kinds.contains(&envelope.kind))
+        })
+}
+
 /// 用户 body 与文档请求体骨架对齐（补缺键、删骨架外键、已有值永不被覆盖
 /// ——装配层护栏）。外层 `None`＝不写回：文档无 JSON 请求体、用户体不可
 /// 合并（原文保真）或对齐后无变化；`Some(None)`＝骨架无内容可铺（保持空）。
@@ -652,9 +645,17 @@ fn align_form_body_value(
         Some(text) => {
             let parsed: serde_json::Value = serde_json::from_str(text).ok()?;
             let obj = parsed.as_object()?;
-            let kind = match obj.get("kind").and_then(serde_json::Value::as_str) {
-                Some("form-data") => BodyEnvelopeKind::FormData,
-                Some("urlencoded") => BodyEnvelopeKind::FormUrlEncoded,
+            // kind 字符串映射与读侧 parse_body_envelope 共用同一契约；此处
+            // 只承接 form 系两 kind（其余 kind 与 legacy 纯文本不触碰）。
+            // rows 的容错口径与 parse_body_envelope 不同（此处逐行删除计数，
+            // 不整体回落 legacy）
+            let kind = match obj
+                .get("kind")
+                .and_then(serde_json::Value::as_str)
+                .and_then(body_envelope_kind)
+            {
+                Some(BodyEnvelopeKind::FormData) => BodyEnvelopeKind::FormData,
+                Some(BodyEnvelopeKind::FormUrlEncoded) => BodyEnvelopeKind::FormUrlEncoded,
                 _ => return None,
             };
             envelope_kind = Some(kind);
@@ -737,7 +738,14 @@ fn align_form_body_value(
     }
     let written = match envelope_kind.unwrap_or(seed_kind) {
         BodyEnvelopeKind::FormUrlEncoded => write_urlencoded_envelope(kept),
-        _ => write_form_data_envelope(kept),
+        BodyEnvelopeKind::FormData => write_form_data_envelope(kept),
+        // 其余 kind（none / 文本系）不写回——用户 body 列原样保留，不静默
+        // 兜底成 form-data；调用方目前只传 form 系两种 seed，此为防御分支
+        // （显式列举各臂：kind 新增变体时编译报错，强制裁决写回形态）
+        BodyEnvelopeKind::None
+        | BodyEnvelopeKind::Json
+        | BodyEnvelopeKind::Xml
+        | BodyEnvelopeKind::Text => return None,
     };
     Some(Some(written))
 }
@@ -2717,5 +2725,49 @@ mod tests {
             rows.iter().all(|r| r["name"] != "age"),
             "文档已删字段行剔除"
         );
+    }
+
+    // —— form 系 body 对齐的防御分支（align_form_body_value 直测）——
+
+    /// 非 form 系 seed（调用方目前只传 FormData / FormUrlEncoded 两种 seed，
+    /// 其余 kind 走到写回处即防御分支）：返回外层 None＝不写回——调用方以
+    /// unwrap_or 保原值，用户 body / params 列零写回，不静默写成 form-data。
+    /// 用户无 body 列（首次铺底路径）时 seed 即写回 kind，非 form 系在此
+    /// 被拦下。
+    #[test]
+    fn align_form_body_value_non_form_seed_returns_none() {
+        let op = UnifiedOperation {
+            key: "POST /login".to_owned(),
+            method: "POST".to_owned(),
+            path: "/login".to_owned(),
+            title: "登录".to_owned(),
+            category: None,
+            description: None,
+            parameters: vec![UnifiedParameter {
+                name: "username".to_owned(),
+                location: UnifiedParamLocation::FormData,
+                required: false,
+                description: None,
+                param_type: "string".to_owned(),
+                format: None,
+                example: None,
+            }],
+            request_body: None,
+            responses: vec![],
+        };
+        // 用户 body 缺列：静默兜底会在此铺出 form-data 信封——非 form 系
+        // seed 必须外层 None（零写回）
+        for seed in [
+            BodyEnvelopeKind::None,
+            BodyEnvelopeKind::Json,
+            BodyEnvelopeKind::Xml,
+            BodyEnvelopeKind::Text,
+        ] {
+            assert_eq!(
+                align_form_body_value(None, "[]", &op, seed),
+                None,
+                "非 form 系 seed {seed:?} 不写回"
+            );
+        }
     }
 }

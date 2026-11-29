@@ -12,7 +12,6 @@ use serde::Serialize;
 
 use super::output::Output;
 use crate::app_context::AppContext;
-use crate::constants::CLI_BODY_FILE_MAX_BYTES;
 use crate::domain::endpoint::{Definition, Endpoint, is_manual_identity};
 use crate::domain::redact;
 use crate::domain::run_record::RunState;
@@ -436,7 +435,7 @@ pub(crate) async fn run(
     // --body-file 语义等同 --body 文本：读文件全文后并入同一覆写通道
     // （trim 后空白＝忽略、变量替换、纯文本发送语义全部同源）
     let body_override = match &args.body_file {
-        Some(path) => Some(read_text_file("body-file", path)?),
+        Some(path) => Some(super::read_text_file("body-file", path)?),
         None => args.body,
     };
 
@@ -642,44 +641,6 @@ fn check_form_envelope(saved_body: Option<&str>, has_file_rows: bool) -> Result<
         Some(BodyEnvelopeKind::None) => Err(mismatch("none")),
         None => Err(mismatch("plain text (not a form envelope)")),
     }
-}
-
-/// 从本地文件读 UTF-8 全文（`api run --body-file` 与 `workflow save
-/// --file` 共用的读文件语义）：UTF-8、不限后缀（内容语义与后缀无关——
-/// .md 后缀的 JSON 照常使用）、剥 UTF-8 BOM（PowerShell 5.1 的 UTF8 写出
-/// 默认带 BOM，残留会破坏 JSON 解析——旗标的主场景正是 PowerShell）。
-/// 大小有上限（一切缓冲有界）：读前按 metadata 预检拒绝异常大文件（防整
-/// 读进内存），读后复核防预检后文件增长。失败一律 `INVALID_ARGUMENT`，
-/// 错误信息带旗标名与路径（调用方定位问题的唯一线索）；`flag`＝调用方
-/// 旗标名（不带前导连字符），拼入错误消息前缀。
-pub(super) fn read_text_file(flag: &str, path: &str) -> Result<String, AppError> {
-    let invalid = |message: String| {
-        AppError::new(
-            codes::INVALID_ARGUMENT,
-            format!("--{flag} {message}: {path}"),
-        )
-    };
-    let metadata = std::fs::metadata(path).map_err(|e| invalid(format!("cannot read ({e})")))?;
-    if !metadata.is_file() {
-        return Err(invalid("is not a regular file".into()));
-    }
-    if metadata.len() > CLI_BODY_FILE_MAX_BYTES as u64 {
-        return Err(invalid(format!(
-            "exceeds {} bytes (file is {} bytes)",
-            CLI_BODY_FILE_MAX_BYTES,
-            metadata.len()
-        )));
-    }
-    let content =
-        std::fs::read_to_string(path).map_err(|e| invalid(format!("cannot read ({e})")))?;
-    if content.len() > CLI_BODY_FILE_MAX_BYTES {
-        return Err(invalid("exceeds size limit".into()));
-    }
-    // BOM 不是请求体内容的一部分（trim 不覆盖 U+FEFF——它不是空白字符）
-    Ok(content
-        .strip_prefix('\u{feff}')
-        .unwrap_or(&content)
-        .to_owned())
 }
 
 /// 头对脱敏（标准名单 ∪ 认证派生名单；`--show-secrets` 放行）。非名单头
@@ -1274,58 +1235,6 @@ mod tests {
         }
         // json 信封的错误信息指明类型；裸接口指明无保存 body
         // （message 断言细分在 check_form_envelope 纯函数表驱动中）
-    }
-
-    /// 共享读文件函数的 `--body-file` 口径：UTF-8 全文原样（含多行）、
-    /// 不限后缀、剥 BOM、不存在与超大小上限均 INVALID_ARGUMENT 且错误
-    /// 信息含路径（一切缓冲有界——超限文件按 metadata 预检拒绝，稀疏
-    /// 文件零成本构造超限长度）。
-    #[test]
-    fn read_text_file_reads_utf8_any_extension_and_reports_path() {
-        let dir = temp_dir("body-file");
-        let path = dir.join("payload.md");
-        std::fs::write(&path, "{\n  \"a\": 1\n}").unwrap();
-        assert_eq!(
-            read_text_file("body-file", &path.to_string_lossy()).unwrap(),
-            "{\n  \"a\": 1\n}",
-            "内容原样读入，后缀与内部空白不影响"
-        );
-
-        // UTF-8 BOM 剥除：PowerShell 5.1 的 UTF8 写出默认带 BOM，残留会
-        // 破坏 JSON 嗅探（判 text/plain）并随体发出
-        let bom = dir.join("ps.json");
-        std::fs::write(&bom, "\u{feff}{\"a\": 1}").unwrap();
-        assert_eq!(
-            read_text_file("body-file", &bom.to_string_lossy()).unwrap(),
-            "{\"a\": 1}",
-            "BOM 剥除后内容照常"
-        );
-
-        // 不存在：INVALID_ARGUMENT（exit 2）且错误信息含路径
-        let missing = dir.join("nope.json");
-        let err = read_text_file("body-file", &missing.to_string_lossy()).unwrap_err();
-        assert_eq!(err.code, codes::INVALID_ARGUMENT);
-        assert_eq!(crate::cli::error::exit_code_for(&err.code), 2);
-        assert!(err.message.contains("nope.json"), "错误信息含路径");
-        assert!(
-            err.message.contains("--body-file"),
-            "错误信息前缀为调用方旗标名: {}",
-            err.message
-        );
-
-        // 目录不是常规文件：拒绝且含路径
-        let err = read_text_file("body-file", &dir.to_string_lossy()).unwrap_err();
-        assert_eq!(err.code, codes::INVALID_ARGUMENT);
-        assert!(err.message.contains("body-file"), "错误信息含路径线索");
-
-        // 超大小上限：预检拒绝（稀疏文件逻辑长度超限，不实读）
-        let big = dir.join("big.bin");
-        let file = std::fs::File::create(&big).unwrap();
-        file.set_len(CLI_BODY_FILE_MAX_BYTES as u64 + 1).unwrap();
-        drop(file);
-        let err = read_text_file("body-file", &big.to_string_lossy()).unwrap_err();
-        assert_eq!(err.code, codes::INVALID_ARGUMENT);
-        assert!(err.message.contains("big.bin"), "错误信息含路径");
     }
 
     #[test]

@@ -93,7 +93,7 @@ describe('SelectStep（全选切换与运行态 token）', () => {
       runs: {
         s1: { status: 'fetching' },
         s2: { status: 'ok' },
-        s3: { status: 'skipped', cancelled: true },
+        s3: { status: 'skipped', skipSource: 'cancelled' },
       },
     })
     const cancelSpy = vi.spyOn(useSyncWizardStore.getState(), 'cancelService')

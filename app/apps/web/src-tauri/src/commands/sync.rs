@@ -10,8 +10,8 @@ use tauri::State;
 
 use crate::AppState;
 use crate::error::AppError;
-use crate::error::codes;
 use crate::services::sync_fetch::{self, FetchOutcome};
+use crate::tasks::registry::task_key_exists_with_message;
 
 /// 拉取任务的登记键（一服务一键：同服务重复拉取在旧任务未结束时拒绝）。
 fn fetch_task_key(service_id: &str) -> String {
@@ -47,14 +47,10 @@ pub async fn sync_fetch(
             let _ = tx.send(outcome);
         })
         .map_err(|err| {
-            if err.code == codes::TASK_KEY_EXISTS {
-                AppError::new(
-                    codes::TASK_KEY_EXISTS,
-                    format!("a fetch is already running for service {service_id}"),
-                )
-            } else {
-                err
-            }
+            task_key_exists_with_message(
+                err,
+                format!("a fetch is already running for service {service_id}"),
+            )
         })?;
     let outcome = rx
         .await

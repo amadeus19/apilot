@@ -41,14 +41,16 @@ import { useTabsStore } from '@/stores/tabs.store'
 /** 向导段位 */
 export type SyncWizardPhase = 'select' | 'running' | 'compare' | 'done'
 
-/** 单服务的拉取运行态（skipped＝拉取或对比失败、用户取消或跳过三种落定的统称，来源经 cancelled / skippedByUser 区分） */
+/** 中性落定（skipped）的来源：用户取消进行中拉取或用户跳过排队行（两种来源
+ *  同为中性呈现、可重试；失败落定不携带该来源） */
+export type SkipSource = 'cancelled' | 'skipped'
+
+/** 单服务的拉取运行态（skipped＝拉取或对比失败、用户取消或跳过三种落定的统称，来源经 skipSource 区分） */
 export interface ServiceRunState {
   status: 'queued' | 'fetching' | 'diffing' | 'ok' | 'skipped'
   errorMessage?: string
-  /** 用户取消进行中拉取的落定标记（CANCELLED 转 skipped 时置位；中性呈现，可重试） */
-  cancelled?: boolean
-  /** 排队行被用户跳过的落定标记（中性「已跳过」呈现，与取消同一条落定路径，可重试） */
-  skippedByUser?: boolean
+  /** 中性落定的来源（用户取消＝'cancelled'，用户跳过＝'skipped'；失败落定不带该字段） */
+  skipSource?: SkipSource
   /** 本次运行起点（ms 纪元；fetching 置位时写入——运行段活动面板读秒） */
   startedAt?: number
   /** 运行总耗时（ms；落定态写入，完成行「完成 · Ns」呈现） */
@@ -107,10 +109,10 @@ interface SyncWizardState {
    *  终态由 runServiceFetch 的 catch 落地（CANCELLED → skipped＋中性
    *  「已取消」，可重试）；diffing 是只读短任务，不提供取消 */
   cancelService: (serviceId: string) => void
-  /** 排队行跳过（行内动作，不关向导）：直接落为中性的 skipped（skippedByUser
-   *  标记，「已跳过」呈现，与取消同一条落定路径，可经 retryService 重试），
-   *  不发任何拉取与取消 IPC；串行 / 并行调度轮到该服务时绕过不发起。仅对
-   *  排队行生效，其余态忽略 */
+  /** 排队行跳过（行内动作，不关向导）：直接落为中性的 skipped（skipSource
+   *  标记为用户跳过，「已跳过」呈现，与取消同一条落定路径，可经
+   *  retryService 重试），不发任何拉取与取消 IPC；串行 / 并行调度轮到该
+   *  服务时绕过不发起。仅对排队行生效，其余态忽略 */
   skipService: (serviceId: string) => void
   /** 应用段：按确认段勾选集逐服务 apply（serviceId → 勾选稳定键集；空集
    *  服务跳过＝不写），完成后进 done。queryClient 由调用组件注入，每服务
@@ -249,9 +251,9 @@ export const useSyncWizardStore = create<SyncWizardState>((set, get) => ({
   skipService: (serviceId) => {
     const run = get().runs[serviceId]
     if (run?.status !== 'queued') return
-    // 中性「已跳过」落定（skippedByUser 标记）：与取消同一条落定路径、可重试，
-    // 对比段的全 settle 进入条件与确认段重试路径零特判
-    patchRun(serviceId, { status: 'skipped', skippedByUser: true }, get().runToken)
+    // 中性「已跳过」落定（skipSource 标记为用户跳过）：与取消同一条落定路径、
+    // 可重试，对比段的全 settle 进入条件与确认段重试路径零特判
+    patchRun(serviceId, { status: 'skipped', skipSource: 'skipped' }, get().runToken)
   },
 
   applyAll: async (selections, queryClient) => {
@@ -367,8 +369,8 @@ async function runParallelFetch(selected: SyncServiceMeta[], runToken: number): 
 
 /** 单服务拉取→对比编排（串行 / 并行调度面与 retryService 共用的编排单点）：
  *  拉取失败或对比失败即转 skipped（行内呈现错误；用户取消的 CANCELLED
- *  转中性「已取消」态），成功转 ok 带 diff；进入即清上一轮错误与取消
- *  标记（重试成功后行内不残留旧失败原因）。startedAt / durationMs 记录
+ *  转中性「已取消」态），成功转 ok 带 diff；进入即清上一轮错误与中性落定
+ *  来源（重试成功后行内不残留旧失败原因）。startedAt / durationMs 记录
  *  本次运行起止（运行段读秒与完成耗时呈现）。发起前先等同服务的旧在途
  *  拉取退出（向导关闭只发取消信号不等待——关闭后立即重开并重拉同一服务
  *  时直接发起会撞任务登记的同键冲突）；等待有上限，超时照常发起、让错误
@@ -390,8 +392,7 @@ async function runServiceFetch(serviceId: string, runToken: number): Promise<voi
       status: 'fetching',
       startedAt,
       errorMessage: undefined,
-      cancelled: false,
-      skippedByUser: false,
+      skipSource: undefined,
     },
     runToken,
   )
@@ -408,7 +409,7 @@ async function runServiceFetch(serviceId: string, runToken: number): Promise<voi
     patchRun(
       serviceId,
       errorCodeOf(err) === 'CANCELLED'
-        ? { status: 'skipped', cancelled: true, durationMs: Date.now() - startedAt }
+        ? { status: 'skipped', skipSource: 'cancelled', durationMs: Date.now() - startedAt }
         : {
             status: 'skipped',
             errorMessage: errorMessageOf(err),

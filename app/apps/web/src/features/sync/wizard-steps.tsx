@@ -27,9 +27,15 @@ import { cn } from 'cn'
 import { SEMANTIC_ICONS } from '@/features/icons/semantic-icons'
 import { useI18n } from '@/i18n'
 import { probeStatusOf, useProbeStore } from '@/stores/probe.store'
-import { useSyncWizardStore } from '@/stores/sync.store'
+import { useSyncWizardStore, type ServiceRunState, type SkipSource } from '@/stores/sync.store'
 import { KIND_META, SYNC_KINDS } from './kind-meta'
 import { useSyncServiceOptions } from './wizard-data'
+
+/** 中性落定（skipped）的来源选择器：用户取消 / 用户跳过返回各自来源，失败
+ *  落定与非 skipped 态返回 null——「是否中性可重试落定」＝返回值非 null */
+function skipSourceOf(run: ServiceRunState): SkipSource | null {
+  return run.status === 'skipped' ? (run.skipSource ?? null) : null
+}
 
 export function SelectStep() {
   const { t } = useI18n()
@@ -251,28 +257,26 @@ export function RunningStep() {
         <ul className="flex flex-col divide-y rounded-md border">
           {entries.map(([serviceId, run]) => {
             const name = services.find((s) => s.id === serviceId)?.name ?? serviceId
+            const skipSource = skipSourceOf(run)
             return (
               <li
                 key={serviceId}
                 className="flex items-center gap-2 px-3 py-2 text-sm"
                 data-service-id={serviceId}
               >
-                <RunIcon
-                  status={run.status}
-                  byUser={run.cancelled === true || run.skippedByUser === true}
-                />
+                <RunIcon status={run.status} byUser={skipSource !== null} />
                 <span className="flex-1 truncate">{name}</span>
                 <span
                   className={cn(
                     'max-w-[50%] truncate text-xs',
-                    run.status === 'skipped' && run.cancelled !== true && run.skippedByUser !== true
+                    run.status === 'skipped' && skipSource === null
                       ? 'text-destructive'
                       : 'text-muted-foreground',
                   )}
                 >
-                  {run.cancelled === true
+                  {skipSource === 'cancelled'
                     ? t('sync.wizard.runCancelled')
-                    : run.skippedByUser === true
+                    : skipSource === 'skipped'
                       ? t('sync.wizard.runSkipped')
                       : run.status === 'skipped' && run.errorMessage
                         ? run.errorMessage

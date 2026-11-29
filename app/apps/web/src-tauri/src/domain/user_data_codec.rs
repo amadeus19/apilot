@@ -58,6 +58,20 @@ pub struct BodyEnvelope {
     pub rows: Vec<KvRow>,
 }
 
+/// body 信封 kind 字符串 → 枚举（六值；未知 kind 返回 None）。读侧解析与
+/// 同步应用侧的用户 body 嗅探共用同一 kind 契约（双端镜像字符串）。
+pub fn body_envelope_kind(kind: &str) -> Option<BodyEnvelopeKind> {
+    match kind {
+        "none" => Some(BodyEnvelopeKind::None),
+        "json" => Some(BodyEnvelopeKind::Json),
+        "xml" => Some(BodyEnvelopeKind::Xml),
+        "text" => Some(BodyEnvelopeKind::Text),
+        "urlencoded" => Some(BodyEnvelopeKind::FormUrlEncoded),
+        "form-data" => Some(BodyEnvelopeKind::FormData),
+        _ => None,
+    }
+}
+
 /// 可选字符串字段（缺失 / null / 非字符串一律 None——读侧容忍，不报错）。
 fn optional_string(value: Option<&Value>) -> Option<String> {
     value.and_then(Value::as_str).map(str::to_string)
@@ -89,16 +103,8 @@ pub(crate) fn kv_row_from_json(row: &serde_json::Map<String, Value>) -> Option<K
 pub fn parse_body_envelope(raw: &str) -> Option<BodyEnvelope> {
     let parsed: Value = serde_json::from_str(raw).ok()?;
     let obj = parsed.as_object()?;
-    let kind = match obj.get("kind")?.as_str()? {
-        "none" => BodyEnvelopeKind::None,
-        "json" => BodyEnvelopeKind::Json,
-        "xml" => BodyEnvelopeKind::Xml,
-        "text" => BodyEnvelopeKind::Text,
-        "urlencoded" => BodyEnvelopeKind::FormUrlEncoded,
-        "form-data" => BodyEnvelopeKind::FormData,
-        // 未知 kind：回落 legacy 纯文本（读侧容忍，不报错）
-        _ => return None,
-    };
+    // 未知 kind：映射 None → 整体回落 legacy 纯文本（读侧容忍，不报错）
+    let kind = body_envelope_kind(obj.get("kind")?.as_str()?)?;
     let text = optional_string(obj.get("text"));
     let mut rows = Vec::new();
     match obj.get("rows") {
@@ -125,26 +131,28 @@ pub fn write_json_envelope(text: &str) -> String {
     Value::Object(envelope).to_string()
 }
 
-/// form-data 信封写回（与前端 serializeBodyDraft 契约一致）：紧凑 JSON、
-/// rows 非空才携带（空行集即最简形态 `{"kind":"form-data"}`）。
-pub fn write_form_data_envelope(rows: Vec<Value>) -> String {
+/// 行集信封写回单点（form-data / urlencoded 两 kind 共形，与前端
+/// serializeBodyDraft 契约一致）：紧凑 JSON、rows 非空才携带（空行集即
+/// 最简形态 `{"kind":"<kind>"}`）。
+fn write_rows_envelope(kind: &str, rows: Vec<Value>) -> String {
     let mut envelope = serde_json::Map::new();
-    envelope.insert("kind".into(), Value::String("form-data".into()));
+    envelope.insert("kind".into(), Value::String(kind.into()));
     if !rows.is_empty() {
         envelope.insert("rows".into(), Value::Array(rows));
     }
     Value::Object(envelope).to_string()
 }
 
+/// form-data 信封写回（与前端 serializeBodyDraft 契约一致）：紧凑 JSON、
+/// rows 非空才携带（空行集即最简形态 `{"kind":"form-data"}`）。
+pub fn write_form_data_envelope(rows: Vec<Value>) -> String {
+    write_rows_envelope("form-data", rows)
+}
+
 /// urlencoded 信封写回（与前端 serializeBodyDraft 契约一致）：紧凑 JSON、
 /// rows 非空才携带（空行集即最简形态 `{"kind":"urlencoded"}`）。
 pub fn write_urlencoded_envelope(rows: Vec<Value>) -> String {
-    let mut envelope = serde_json::Map::new();
-    envelope.insert("kind".into(), Value::String("urlencoded".into()));
-    if !rows.is_empty() {
-        envelope.insert("rows".into(), Value::Array(rows));
-    }
-    Value::Object(envelope).to_string()
+    write_rows_envelope("urlencoded", rows)
 }
 
 /// 用户 KV 行列解析（params / headers 列共用）：合法 JSON 行数组返回行集，

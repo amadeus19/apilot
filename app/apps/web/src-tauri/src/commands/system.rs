@@ -6,6 +6,7 @@ use tauri::{AppHandle, State};
 
 use crate::AppState;
 use crate::error::AppError;
+use crate::tasks::registry::task_key_exists_with_message;
 
 /// 打开日志目录：Rust 侧 canonicalize 后直调 opener 插件，
 /// 绕开前端 ACL 对 Windows 路径形态的 scope 匹配不确定性。
@@ -86,14 +87,7 @@ pub async fn download_update(
             let _ = tx.send(outcome);
         })
         .map_err(|err| {
-            if err.code == crate::error::codes::TASK_KEY_EXISTS {
-                AppError::new(
-                    crate::error::codes::TASK_KEY_EXISTS,
-                    "an update download is already in progress",
-                )
-            } else {
-                err
-            }
+            task_key_exists_with_message(err, "an update download is already in progress")
         })?;
     let result = rx
         .await

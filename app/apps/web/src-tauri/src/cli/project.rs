@@ -88,10 +88,10 @@ pub(crate) struct ProjectList {
     pub current_id: Option<String>,
 }
 
-/// 清单投影：`WorkspaceListDto` → CLI 输出结构。`auth`（认证配置 JSON，
-/// 带凭据）在此被丢弃——直接序列化 DTO 会把凭据带出进程，本函数是唯一
-/// 通道；输出顺序沿用 repo 排序序（sort_order）。
-fn project_list(dto: workspace::WorkspaceListDto) -> ProjectList {
+/// 清单投影：`WorkspaceListDto` → CLI 输出结构（`ProjectList`）。`auth`
+/// （认证配置 JSON，带凭据）在此被丢弃——直接序列化 DTO 会把凭据带出
+/// 进程，本函数是唯一通道；输出顺序沿用 repo 排序序（sort_order）。
+fn to_project_list(dto: workspace::WorkspaceListDto) -> ProjectList {
     ProjectList {
         items: dto
             .items
@@ -113,7 +113,7 @@ fn project_list(dto: workspace::WorkspaceListDto) -> ProjectList {
 pub(crate) async fn list(ctx: &AppContext, out: &Output, ws: Option<&str>) -> Result<(), AppError> {
     super::resolve_workspace(ctx, ws).await?;
     let dto = workspace::list(&ctx.db.pool, &ctx.db.cache).await?;
-    let list = project_list(dto);
+    let list = to_project_list(dto);
     let rows: Vec<Vec<String>> = list
         .items
         .iter()
@@ -226,7 +226,7 @@ mod tests {
             .await
             .unwrap();
 
-        let list = project_list(workspace::list(pool, &ctx.db.cache).await.unwrap());
+        let list = to_project_list(workspace::list(pool, &ctx.db.cache).await.unwrap());
         assert_eq!(list.items.len(), 2, "默认空间＋新建空间");
         assert_eq!(list.items[0].name, "默认工作空间", "repo 序首位在前");
         assert_eq!(list.items[1].id, second.id);

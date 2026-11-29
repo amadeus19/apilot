@@ -273,6 +273,17 @@ fn ref_tail(reference: &str) -> Option<&str> {
     reference.rsplit('/').next().filter(|s| !s.is_empty())
 }
 
+/// multipart 媒型谓词（大小写不敏感——媒型值大小写不规范是文档常态）：
+/// `multipart/` 前缀匹配。
+fn is_multipart(media_type: &str) -> bool {
+    media_type.to_ascii_lowercase().starts_with("multipart/")
+}
+
+/// urlencoded 媒型谓词（大小写不敏感）：精确 application/x-www-form-urlencoded。
+fn is_urlencoded(media_type: &str) -> bool {
+    media_type.eq_ignore_ascii_case("application/x-www-form-urlencoded")
+}
+
 /// 媒体类型的择优权重（越小越优先）：精确 application/json 最优先；
 /// `+json` 后缀变体与 text/json 同属 JSON 家族居次；multipart（含文件的
 /// 结构化表单）居中；application/x-www-form-urlencoded 随后；其余兜底。
@@ -283,9 +294,9 @@ fn media_type_rank(media_type: &str) -> u8 {
         0
     } else if lowered.ends_with("+json") || lowered == "text/json" {
         1
-    } else if lowered.starts_with("multipart/") {
+    } else if is_multipart(media_type) {
         2
-    } else if lowered == "application/x-www-form-urlencoded" {
+    } else if is_urlencoded(media_type) {
         3
     } else {
         4
@@ -491,13 +502,13 @@ fn unify_v2_operation(
             op_consumes
                 .iter()
                 .chain(global.iter())
-                .any(|c| c.eq_ignore_ascii_case("application/x-www-form-urlencoded"))
+                .any(|c| is_urlencoded(c))
         };
         let declares_multipart = |op_consumes: &[String], global: &[String]| {
             op_consumes
                 .iter()
                 .chain(global.iter())
-                .any(|c| c.to_ascii_lowercase().starts_with("multipart/"))
+                .any(|c| is_multipart(c))
         };
         let op_consumes = op.consumes.as_deref().unwrap_or(&[]);
         let global_consumes = doc.consumes.as_deref().unwrap_or(&[]);

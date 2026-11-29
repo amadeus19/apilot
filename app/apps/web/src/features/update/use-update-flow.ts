@@ -167,6 +167,7 @@ function handleDownloadFailure(error: unknown): void {
 async function runDownload(version?: string): Promise<void> {
   const state = useUpdateFlow.getState()
   clearPrepareTimer()
+  clearStallTimer()
   prepareShownAt = 0
   lastSample = null
   useUpdateFlow.setState({
@@ -377,7 +378,9 @@ export const useUpdateFlow = create<UpdateFlowState>((set, get) => ({
         return
       }
       case 'verifying':
-        // 字节收齐进入校验与准备：最短可见时长从首个 verifying 起算
+        // 字节收齐进入校验与准备：最短可见时长从首个 verifying 起算；
+        // 校验准备落定离开下载中，停滞计时器随清理
+        clearStallTimer()
         lastSample = null
         if (prepareShownAt === 0) prepareShownAt = at
         set({

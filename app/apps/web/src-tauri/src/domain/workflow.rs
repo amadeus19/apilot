@@ -639,22 +639,25 @@ pub fn has_enabled_category_writeback(graph: &WorkflowGraph) -> bool {
     })
 }
 
-/// 图的读时脱敏投影（展示面）：请求节点覆写行（query / path_params）的
-/// name 命中敏感头名单（[`redact::is_sensitive_header`]，与 redact 契约
-/// 同源、判定不区分大小写）→ value 替换为 [`redact::MASK`]；其余结构原样
-/// 返回（body 是非机密槽位语义，原样）。输入图不被改动；`--show-secrets`
-/// 放行归消费层（放行即不调用本投影）。
-///
-/// 穷尽 match 是演进护栏：节点 config 新增 kind 时此处编译失败，强制裁决
-/// 新配置是否携带机密槽位——脱敏不随图 schema 演进静默失效。
-pub fn masked_graph_for_display(graph: &WorkflowGraph) -> WorkflowGraph {
-    let mut masked = graph.clone();
-    for node in &mut masked.nodes {
-        match &mut node.config {
+/// 机密覆写行遍历单点（脱敏投影与写侧掩码闸门共用的裁决核心）：覆盖哪些
+/// 节点、哪些行槽位、按什么谓词判定——请求节点的 query 与 path_params 行，
+/// 行名命中 [`redact::is_sensitive_header`] 才进入回调；其余 kind 不携带
+/// 机密槽位。穷尽 match 是演进护栏：节点 config 新增 kind 时此处编译失败，
+/// 强制裁决新配置是否携带机密槽位——机密槽位范围或谓词演进只改本函数，
+/// 消费方不再各自复制一份遍历。逐行回调收到（节点 id，行）；回调只读行
+/// 亦可（不改值即只读用法）。
+pub fn for_each_sensitive_override_row(
+    graph: &mut WorkflowGraph,
+    mut visit: impl FnMut(&str, &mut OverrideRow),
+) {
+    for node in &mut graph.nodes {
+        let WorkflowNode { id, config, .. } = node;
+        match config {
             WorkflowNodeConfig::Request(config) => {
+                let node_id = id.as_str();
                 for row in config.query.iter_mut().chain(config.path_params.iter_mut()) {
                     if redact::is_sensitive_header(&row.name) {
-                        row.value = redact::MASK.to_owned();
+                        visit(node_id, row);
                     }
                 }
             }
@@ -672,6 +675,20 @@ pub fn masked_graph_for_display(graph: &WorkflowGraph) -> WorkflowGraph {
             | WorkflowNodeConfig::Assert(_) => {}
         }
     }
+}
+
+/// 图的读时脱敏投影（展示面）：请求节点覆写行（query / path_params）的
+/// name 命中敏感头名单（[`redact::is_sensitive_header`]，与 redact 契约
+/// 同源、判定不区分大小写）→ value 替换为 [`redact::MASK`]；其余结构原样
+/// 返回（body 是非机密槽位语义，原样）。输入图不被改动；`--show-secrets`
+/// 放行归消费层（放行即不调用本投影）。行遍历、槽位与谓词走
+/// [`for_each_sensitive_override_row`] 单点——穷尽 match 在该单点强制裁决
+/// 新增 kind 的机密槽位归属，脱敏不随图 schema 演进静默失效。
+pub fn masked_graph_for_display(graph: &WorkflowGraph) -> WorkflowGraph {
+    let mut masked = graph.clone();
+    for_each_sensitive_override_row(&mut masked, |_node_id, row| {
+        row.value = redact::MASK.to_owned();
+    });
     masked
 }
 
@@ -1130,5 +1147,53 @@ mod tests {
         // 图级结构（边 / schema 版本）原样
         assert_eq!(masked.schema_version, graph.schema_version);
         assert_eq!(masked.edges, graph.edges);
+    }
+
+    /// 遍历单点：非请求节点不带行、非敏感名行不纳入——样例图仅 n2 为请求
+    /// 节点且其覆写行名（verbose / id）均不在敏感名单，全图回调零行。
+    #[test]
+    fn sensitive_override_row_visitor_skips_non_request_and_non_sensitive_rows() {
+        let mut graph = sample_graph();
+        let mut rows: Vec<(String, String)> = Vec::new();
+        for_each_sensitive_override_row(&mut graph, |node_id, row| {
+            rows.push((node_id.to_owned(), row.name.clone()));
+        });
+        assert!(
+            rows.is_empty(),
+            "非请求节点与非敏感名行不进入遍历: {rows:?}"
+        );
+    }
+
+    /// 遍历单点：请求节点的 query 与 path_params 两槽位都在遍历范围——
+    /// 敏感行逐行回调，节点 id 与行值对应传出。
+    #[test]
+    fn sensitive_override_row_visitor_covers_query_and_path_params() {
+        let mut graph = sample_graph();
+        if let WorkflowNodeConfig::Request(config) = &mut graph.nodes[1].config {
+            config.query.push(OverrideRow {
+                name: "api-key".into(),
+                value: "q-secret".into(),
+            });
+            config.path_params.push(OverrideRow {
+                name: "Authorization".into(),
+                value: "p-secret".into(),
+            });
+        }
+        let mut rows: Vec<(String, String, String)> = Vec::new();
+        for_each_sensitive_override_row(&mut graph, |node_id, row| {
+            rows.push((node_id.to_owned(), row.name.clone(), row.value.clone()));
+        });
+        assert_eq!(
+            rows,
+            vec![
+                ("n2".to_owned(), "api-key".to_owned(), "q-secret".to_owned()),
+                (
+                    "n2".to_owned(),
+                    "Authorization".to_owned(),
+                    "p-secret".to_owned()
+                ),
+            ],
+            "query 与 path_params 敏感行都覆盖"
+        );
     }
 }

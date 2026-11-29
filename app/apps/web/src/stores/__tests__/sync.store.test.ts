@@ -142,7 +142,7 @@ describe('同步向导状态机', () => {
     useSyncWizardStore.getState().skipService('s2')
     expect(useSyncWizardStore.getState().runs.s2).toMatchObject({
       status: 'skipped',
-      skippedByUser: true,
+      skipSource: 'skipped',
     })
 
     resolveS1({})
@@ -470,12 +470,11 @@ describe('同步向导状态机', () => {
     })
     useSyncWizardStore.getState().skipService('s1')
     // 落定为中性「已跳过」（与取消同一条落定路径，可重试），无错误文案，
-    // 不占用取消标记（cancelled 只表示用户取消了进行中的拉取）
+    // 来源标记为用户跳过（skipSource 只在用户取消拉取时为 'cancelled'）
     expect(useSyncWizardStore.getState().runs.s1).toMatchObject({
       status: 'skipped',
-      skippedByUser: true,
+      skipSource: 'skipped',
     })
-    expect(useSyncWizardStore.getState().runs.s1!.cancelled).not.toBe(true)
     expect(useSyncWizardStore.getState().runs.s1!.errorMessage).toBeUndefined()
     // 不发任何拉取与取消 IPC
     expect(syncFetch).not.toHaveBeenCalled()
@@ -494,16 +493,13 @@ describe('同步向导状态机', () => {
     syncDiff.mockResolvedValue(diffOf('s1', 2, 0, 0))
     useSyncWizardStore.setState({
       phase: 'compare',
-      runs: { s1: { status: 'skipped', skippedByUser: true } },
+      runs: { s1: { status: 'skipped', skipSource: 'skipped' } },
     })
 
     await useSyncWizardStore.getState().retryService('s1')
-    // 重试进入拉取时清跳过标记（成功后行内不残留）
-    expect(useSyncWizardStore.getState().runs.s1).toMatchObject({
-      status: 'ok',
-      cancelled: false,
-      skippedByUser: false,
-    })
+    // 重试进入拉取时清中性落定来源（成功后行内不残留）
+    expect(useSyncWizardStore.getState().runs.s1).toMatchObject({ status: 'ok' })
+    expect(useSyncWizardStore.getState().runs.s1!.skipSource).toBeUndefined()
     expect(useSyncWizardStore.getState().phase).toBe('compare')
   })
 
@@ -517,19 +513,17 @@ describe('同步向导状态机', () => {
     })
 
     await useSyncWizardStore.getState().retryService('s1')
-    // CANCELLED 落地＝skipped＋cancelled 标记＋无错误文案（中性呈现）
+    // CANCELLED 落地＝skipped＋用户取消来源＋无错误文案（中性呈现）
     expect(useSyncWizardStore.getState().runs.s1).toMatchObject({
       status: 'skipped',
-      cancelled: true,
+      skipSource: 'cancelled',
     })
     expect(useSyncWizardStore.getState().runs.s1!.errorMessage).toBeUndefined()
 
-    // 重试成功清取消标记
+    // 重试成功清取消来源
     await useSyncWizardStore.getState().retryService('s1')
-    expect(useSyncWizardStore.getState().runs.s1).toMatchObject({
-      status: 'ok',
-      cancelled: false,
-    })
+    expect(useSyncWizardStore.getState().runs.s1).toMatchObject({ status: 'ok' })
+    expect(useSyncWizardStore.getState().runs.s1!.skipSource).toBeUndefined()
   })
 
   it('toggleService 勾选序保持', () => {
@@ -739,7 +733,7 @@ describe('同步向导状态机（并行拉取）', () => {
 
     // s1 转中性「已取消」（可重试，无错误文案）；其余在途服务原样进行
     const runs = useSyncWizardStore.getState().runs
-    expect(runs.s1).toMatchObject({ status: 'skipped', cancelled: true })
+    expect(runs.s1).toMatchObject({ status: 'skipped', skipSource: 'cancelled' })
     expect(runs.s1?.errorMessage).toBeUndefined()
     expect(syncFetchCancel).toHaveBeenCalledTimes(1)
     for (const id of ['s2', 's3', 's4']) expect(statusOf(id)).toBe('fetching')
@@ -751,7 +745,7 @@ describe('同步向导状态机（并行拉取）', () => {
     await syncing
     const state = useSyncWizardStore.getState()
     expect(state.phase).toBe('compare')
-    expect(state.runs.s1?.cancelled).toBe(true)
+    expect(state.runs.s1?.skipSource).toBe('cancelled')
     for (const id of MANY_IDS.slice(1)) expect(state.runs[id]?.status).toBe('ok')
   })
 
@@ -776,7 +770,7 @@ describe('同步向导状态机（并行拉取）', () => {
     await syncing
     const state = useSyncWizardStore.getState()
     expect(state.phase).toBe('compare')
-    expect(state.runs.s5).toMatchObject({ status: 'skipped', skippedByUser: true })
+    expect(state.runs.s5).toMatchObject({ status: 'skipped', skipSource: 'skipped' })
     for (const id of [...FIRST_BATCH, 's6']) expect(state.runs[id]?.status).toBe('ok')
   })
 
@@ -846,7 +840,7 @@ describe('同步向导状态机（并行拉取）', () => {
     syncDiff.mockImplementation((serviceId: string) => Promise.resolve(diffOf(serviceId, 1, 0, 0)))
 
     /** 与调度方式无关的落定态（起止时间戳随实际耗时变化，不参与比较） */
-    type Settled = Pick<ServiceRunState, 'status' | 'errorMessage' | 'cancelled' | 'diff'>
+    type Settled = Pick<ServiceRunState, 'status' | 'errorMessage' | 'skipSource' | 'diff'>
     const run = async (): Promise<{ phase: string; runs: Record<string, Settled> }> => {
       openWith(FOUR_IDS)
       await useSyncWizardStore.getState().startSync(FOUR)
@@ -856,7 +850,7 @@ describe('同步向导状态机（并行拉取）', () => {
         settled[id] = {
           status: run.status,
           errorMessage: run.errorMessage,
-          cancelled: run.cancelled,
+          skipSource: run.skipSource,
           diff: run.diff,
         }
       }
@@ -875,7 +869,7 @@ describe('同步向导状态机（并行拉取）', () => {
     expect(Object.keys(serial.runs)).toEqual(FOUR_IDS)
     expect(serial.runs.s1).toMatchObject({ status: 'ok' })
     expect(serial.runs.s2).toMatchObject({ status: 'skipped', errorMessage: 'unreachable' })
-    expect(serial.runs.s3).toMatchObject({ status: 'skipped', cancelled: true })
+    expect(serial.runs.s3).toMatchObject({ status: 'skipped', skipSource: 'cancelled' })
     expect(serial.runs.s4).toMatchObject({ status: 'ok' })
   })
 })
