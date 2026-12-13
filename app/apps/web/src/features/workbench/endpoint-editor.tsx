@@ -40,9 +40,11 @@ import { cn } from 'cn'
 
 import { useI18n, type DictKey } from '@/i18n'
 import { reportError } from '@/services/error-center'
+import { ENDPOINT_DRAFT_FLUSHER_ID } from '@/services/exit-flush'
 import { toIpcError } from '@/services/ipc'
 import { useIpcQuery } from '@/services/ipc-query'
 import { selectResolvedTheme, useSettingsStore } from '@/stores/settings.store'
+import { useSyncWizardStore } from '@/stores/sync.store'
 import {
   userDataGet,
   userDataUpsert,
@@ -147,9 +149,11 @@ function TabCount({ count }: { count: number }) {
  *
  * 编辑模型（工作台草稿纪律）：
  * - 草稿＝endpoint_user_data 本身：挂载读一次，编辑实时防抖约 500ms 整包写，
- *   编辑期间不回读（本地状态为真相）；关/切 Tab 与应用退出立即 flush；
- *   例外＝同步应用失效该查询后重取回流：编辑未开始时全列重播种（Tab 按
- *   身份单实例复用，不重播种则对齐结果到不了已开 Tab），已编辑则绝不覆盖；
+ *   编辑期间不回读（本地状态为真相）；关/切 Tab 与应用退出立即 flush；同步
+ *   应用前草稿先严格落盘参与对齐，应用后该服务已开 Tab 一律以回流取数重播种
+ *   （Tab 按身份单实例复用，不重播种则对齐结果到不了已开 Tab；对齐同名键
+ *   保留用户值，已填的值不丢）——强制重播种只由同步应用代次推进触发，其余
+ *   取数回流在编辑未开始时全列重播种、已编辑则不覆盖（全列以本地为真相）；
  * - 手工接口实体编辑（标题 / 方法 / 路径 / 分类，写 endpoints 表）同防抖规则；
  *   同步接口标题与分类锁定（随同步文档更新），路径可编辑＝覆写落草稿
  *   path_override 列（定义侧随文档更新、覆写随用户，发送时覆写优先）；
@@ -610,17 +614,24 @@ export function EndpointEditor({ tab }: { tab: EndpointTabMeta }) {
   const [editMarked, setEditMarked] = React.useState(false)
   // 播种来源快照（undefined＝从未播种）：失效重取回流判定基准
   const [seededSource, setSeededSource] = React.useState<UserDataDto | null | undefined>(undefined)
+  // 上次播种时的同步应用代次（null＝从未播种）：代次推进＝强制重播种信号
+  const [seededApplyEpoch, setSeededApplyEpoch] = React.useState<number | null>(null)
+  // 所属服务的同步应用代次（applyAll 每次该服务应用成功后递增）
+  const applyEpoch = useSyncWizardStore((s) => s.applyEpochs[serviceId] ?? 0)
   // 草稿播种（渲染期调整模式）：取数成功且不在在途 refetch 时定初值。
   // 缓存快照先行到达时不播种：重开 Tab 时缓存里是上次挂载的旧值，
   // 挂载 refetch（always）在途期间等到本次取数完成再定初值，
   // 否则关 Tab 前落库的草稿会被缓存旧值锁在外面。
-  // 同步应用失效该服务用户数据查询后，重取回流新引用即重播种——仅当
-  // 编辑未开始（已编辑草稿绝不被后台同步覆盖，全列以本地为真相）；
-  // 无实际变化时结构共享保持原引用，不触发重播种。
+  // 同步应用代次推进＝强制重播种（不受已编辑限制）：应用前草稿已严格落盘
+  // 参与对齐，对齐同名键保留用户值，重播种不丢已填值；其余回流仅在编辑
+  // 未开始时以新引用重播种（已编辑草稿不被后台取数覆盖，全列以本地为
+  // 真相）；无实际变化时结构共享保持原引用，不触发重播种。
   if (userDataQuery.isSuccess && !userDataQuery.isFetching) {
     const dto = userDataQuery.data ?? null
-    if (seededSource === undefined || (!editMarked && dto !== seededSource)) {
+    const forcedReseed = seededApplyEpoch !== null && applyEpoch > seededApplyEpoch
+    if (seededSource === undefined || forcedReseed || (!editMarked && dto !== seededSource)) {
       setSeededSource(dto)
+      setSeededApplyEpoch(applyEpoch)
       if (!draftSeeded) setDraftSeeded(true)
       setDraft({
         body: dto?.body ?? null,
@@ -663,9 +674,13 @@ export function EndpointEditor({ tab }: { tab: EndpointTabMeta }) {
     if (tab.preview) promote(tab.id)
   }, [editMarked, tab.preview, tab.id, promote])
 
-  // —— 草稿防抖写（整包五列；mutation 不失效任何 query key） ——
+  // —— 草稿防抖写（整包五列；mutation 不失效任何 query key）——
+  // 退出收尾注册严格版落盘：写失败 reject（由退出收尾逐项容错兜住，不阻断
+  // 退出），同步应用前置的严格 flush 据此感知写失败并中止应用——防止只存
+  // 在于内存的草稿在应用后被对齐结果重播种冲掉
   const draftWriter = useDebouncedWriter<DraftPayload>({
-    flusherId: 'endpoint-draft',
+    flusherId: ENDPOINT_DRAFT_FLUSHER_ID,
+    strictFlushOnExit: true,
     write: (payload) =>
       userDataUpsert(
         serviceId,

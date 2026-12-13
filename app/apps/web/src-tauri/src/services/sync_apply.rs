@@ -750,8 +750,9 @@ fn align_form_body_value(
     Some(Some(written))
 }
 
-/// 扩容 definition：身份字段 + 定义侧元数据 doc。
-fn expanded_definition(op: &UnifiedOperation) -> Result<Definition, AppError> {
+/// 扩容 definition：身份字段 + 定义侧元数据 doc（同步应用与存量定义
+/// 回刷共用同一展开——两处写入的序列化形态必须逐字节同源）。
+pub(crate) fn expanded_definition(op: &UnifiedOperation) -> Result<Definition, AppError> {
     let method = HttpMethod::parse(&op.method)?;
     Ok(Definition {
         method,
@@ -1518,7 +1519,7 @@ mod tests {
     }
 
     /// Swashbuckle 产物形态：一个 requestBody 声明四种 JSON 媒体类型
-    /// （serde_json Map 字母序使 `application/*+json` 排最前）。
+    /// （文档声明序把 `application/*+json` 排最前）。
     fn four_media_types_content() -> String {
         format!(
             r#"{{
@@ -1808,8 +1809,8 @@ mod tests {
 
     // —— 多媒体类型择优与 body 信封铺底（对齐读写信封契约）——
 
-    /// 四 JSON 媒型同现（Swashbuckle 产物形态，`application/*+json` 因字母序
-    /// 排最前）：首次 apply 铺出 body 信封（kind=json、text 含骨架示例值）。
+    /// 四 JSON 媒型同现（Swashbuckle 产物形态，`application/*+json` 在文档
+    /// 声明序中排最前）：首次 apply 铺出 body 信封（kind=json、text 含骨架示例值）。
     #[tokio::test]
     async fn four_media_types_seed_envelope_body_on_first_apply() {
         let pool = memory_pool().await;
@@ -2071,6 +2072,131 @@ mod tests {
                 "{key}：example 不整体采用，回落 align 骨架"
             );
         }
+    }
+
+    // —— 键序保真：铺出与写回的 body 按文档声明序 ——
+
+    /// 断言 body 对象的键序（迭代序＝序列化序）。
+    fn body_key_order(body: &serde_json::Value) -> Vec<&str> {
+        body.as_object()
+            .expect("object body")
+            .keys()
+            .map(String::as_str)
+            .collect()
+    }
+
+    /// 首次铺底的 body 文本键序＝文档声明序，每个键的示例值不变。
+    #[tokio::test]
+    async fn first_seed_body_text_follows_document_declaration_order() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        // BODY_SCHEMA 骨架声明序 name → email → age → tagIds → addr（非字母序）
+        fetch_seed(&pool, &post_swagger("/users", BODY_SCHEMA)).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /users").await.expect("骨架铺底");
+        let body = envelope_json_text(&ud.body.expect("json 信封"));
+        assert_eq!(
+            body_key_order(&body),
+            vec!["name", "email", "age", "tagIds", "addr"],
+            "铺底键序＝骨架声明序"
+        );
+        assert_eq!(body["email"], "a@b.c", "每个键的示例值不变");
+    }
+
+    /// 首次铺底采用 body 级 example 时保持 example 自身键序（非字母序
+    /// 键序原样呈现）。
+    #[tokio::test]
+    async fn body_level_example_keeps_own_key_order() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        let content = r#"{"application/json": {
+            "schema": {"type": "object", "properties": {"name": {"type": "string"}}},
+            "example": {"zeta": 1, "alpha": 2, "mid": 3}
+        }}"#;
+        fetch_seed(&pool, &post_openapi3(&[("/users", content)])).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /users").await.expect("铺底");
+        let body = envelope_json_text(&ud.body.expect("json 信封"));
+        assert_eq!(
+            body_key_order(&body),
+            vec!["zeta", "alpha", "mid"],
+            "example 自身键序保持"
+        );
+    }
+
+    /// 对齐写回按骨架声明序排列且每个键的值与用户值一致；键集与值相同、
+    /// 仅键序不同时 body 不写回（等价判定按内容比较、不看顺序，用户排版
+    /// 原样保留）。
+    #[tokio::test]
+    async fn align_writes_skeleton_order_and_keeps_same_content_untouched() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        // 骨架声明序 name → email → age（非字母序）
+        let schema = r#"{"type": "object", "properties": {
+            "name": {"type": "string"},
+            "email": {"type": "string", "example": "a@b.c"},
+            "age": {"type": "integer"}
+        }}"#;
+        fetch_seed(&pool, &post_swagger("/users", schema)).await;
+        // 用户体键序 age → name（与骨架不同），缺 email
+        seed_user_row(
+            &pool,
+            "POST /users",
+            Some(r#"{"age":30,"name":"张三"}"#),
+            "[]",
+        )
+        .await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let ud = user_row(&pool, "POST /users").await.unwrap();
+        let body = envelope_json_text(&ud.body.as_deref().expect("对齐写回"));
+        assert_eq!(
+            body_key_order(&body),
+            vec!["name", "email", "age"],
+            "写回键序＝骨架声明序"
+        );
+        assert_eq!(body["name"], "张三", "每个键的值与用户值一致");
+        assert_eq!(body["age"], 30, "每个键的值与用户值一致");
+        assert_eq!(body["email"], "a@b.c", "缺键补 example");
+
+        // 键集与值相同、仅键序不同：对齐结果语义等价＝不写回，body 列原样
+        let reordered =
+            r#"{"kind":"json","text":"{\"age\":30,\"email\":\"a@b.c\",\"name\":\"张三\"}"}"#;
+        seed_user_row(&pool, "POST /users", Some(reordered), "[]").await;
+        fetch_seed(&pool, &post_swagger("/users", schema)).await;
+        apply(&pool, "s1", None).await.unwrap();
+        let ud = user_row(&pool, "POST /users").await.unwrap();
+        assert_eq!(
+            ud.body.as_deref(),
+            Some(reordered),
+            "键集与值相同仅键序不同＝等价，不写回"
+        );
+    }
+
+    /// 首次同步入树的 sort_order 按文档序递增：paths 声明序非字母序时，
+    /// 树序随文档序而非路径字母序。
+    #[tokio::test]
+    async fn first_apply_sort_order_follows_document_declaration_order() {
+        let pool = memory_pool().await;
+        seeded(&pool).await;
+        // paths 声明序 /zulu → /alpha（非字母序）；同 tag 进同一分类
+        fetch_seed(&pool, &swagger(&[("/zulu", "甲"), ("/alpha", "乙")])).await;
+        apply(&pool, "s1", None).await.unwrap();
+
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT key, sort_order FROM endpoints WHERE service_id = 's1' \
+                 ORDER BY sort_order",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            vec![("GET /zulu".to_string(), 0), ("GET /alpha".to_string(), 1),],
+            "入树 sort_order 依文档序递增"
+        );
     }
 
     // —— form-data 接口铺行与归位（multipart 定义 + Swagger 2.0 formData）——

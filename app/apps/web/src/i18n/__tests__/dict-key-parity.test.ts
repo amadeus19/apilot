@@ -24,10 +24,10 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
   historyDetail: [22, '8b8471fe7208f397'],
   keybindings: [9, '98848031ac38bcea'],
   response: [89, 'a3b28a6ea53629b9'],
-  settings: [228, '2f98674a81a7ebfd'],
+  settings: [231, '5b2a371f9a5ebc2c'],
   shell: [47, '372be7472a286fcb'],
   statusBar: [6, '89d24b7f5affa6cb'],
-  sync: [61, '0c62bcf2c54d2fd9'],
+  sync: [62, 'a8c5601dd9b33905'],
   tabs: [8, '934d9ee29bfa616f'],
   workspace: [62, '75ee935ddf5642ba'],
   workspaceSettings: [15, 'd2e0520c88db9b33'],
@@ -36,7 +36,7 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
 }
 
 /** 总键数（各域快照键数之和），键集变化时与 SNAPSHOT 同批更新 */
-const TOTAL_KEYS = 1232
+const TOTAL_KEYS = 1236
 
 /** 与 core.ts lookup 同口径的叶子判定：string 或含 other 键的复数节点 */
 function walkKeys(node: unknown, prefix: string, out: string[]): void {
@@ -110,5 +110,12 @@ describe('i18n 字典键集合对照（拆分前快照固化，防迁移丢键�
       )
     }
     expect(enKeys.size).toBe(zhKeys.size)
+  })
+
+  it('同步应用中止文案两语言各就其位（英文侧不回退中文）', () => {
+    expect(zhCN.sync.wizard.draftFlushAborted).toBe('草稿落盘失败，已中止应用')
+    const enValue = en.sync.wizard.draftFlushAborted
+    expect(enValue.length).toBeGreaterThan(0)
+    expect(enValue).not.toMatch(/[\u4e00-\u9fff]/)
   })
 })

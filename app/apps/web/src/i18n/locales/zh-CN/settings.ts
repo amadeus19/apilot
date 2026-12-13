@@ -196,6 +196,10 @@ export const settings = {
     'v{version} 已下载并通过校验。要立即重启并安装吗？应用将关闭，安装完成后请重新打开。',
   updateInstallNow: '立即安装',
   updateLater: '稍后',
+  updateRollbackReadyTitle: '回滚已就绪',
+  updateRollbackReadyDesc:
+    'v{version} 回滚包已下载并通过校验。要立即重启并回滚到该版本吗？应用将关闭，回滚完成后请重新打开。',
+  updateRollbackNow: '立即回滚',
   updateReadyWaiting: 'v{version} 已下载并通过校验，重启后完成安装',
   updateRollbackReadyWaiting: '回滚包 v{version} 已就绪：本次会话内可随时安装，重启后需重新下载',
   updateCompletedToast: '已成功更新到 v{version}',

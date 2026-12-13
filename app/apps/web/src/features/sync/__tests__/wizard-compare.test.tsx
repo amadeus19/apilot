@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { DraftFlushAbortedError } from '@/services/exit-flush'
 import { useSyncWizardStore, type ServiceRunState } from '@/stores/sync.store'
 import { createQueryWrapper } from '@/test/render-providers'
 
@@ -10,12 +11,39 @@ import { CompareStep } from '../wizard-compare'
 // IPC 桩：应用载荷与重试编排是本测试对象
 const syncApply = vi.fn()
 const syncFetch = vi.fn()
+const syncFetchCancel = vi.fn()
 const syncDiff = vi.fn()
 const endpointUsage = vi.fn()
 vi.mock('@/features/sync/sync-api', () => ({
   syncApply: (...args: unknown[]) => syncApply(...args),
   syncFetch: (...args: unknown[]) => syncFetch(...args),
+  syncFetchCancel: (...args: unknown[]) => syncFetchCancel(...args),
   syncDiff: (...args: unknown[]) => syncDiff(...args),
+}))
+
+// 严格 flush 桩（applyAll 的落盘前置通道）：默认立即兑现，中止用例再覆盖
+const flushEndpointDraftForApply = vi.fn()
+vi.mock('@/services/exit-flush', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  flushEndpointDraftForApply: (...args: unknown[]) => flushEndpointDraftForApply(...args),
+}))
+
+// toast 桩（中止错误的呈现面）：其余 UI 组件透传
+const toastError = vi.fn()
+vi.mock('@workspace/ui/components', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  const toastOriginal = actual.toast as Record<string, unknown>
+  return {
+    ...actual,
+    toast: { ...toastOriginal, error: (...args: unknown[]) => toastError(...args) },
+  }
+})
+
+// 统一错误出口桩（非中止错误的走向观察）：其余导出透传
+const reportErrorMock = vi.fn()
+vi.mock('@/services/error-center', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  reportError: (...args: unknown[]) => reportErrorMock(...args),
 }))
 
 // 引用反查桩（「将删除」行计数徽章的数据源）
@@ -81,27 +109,33 @@ function rowCheck(container: HTMLElement, key: string): Element {
 describe('CompareStep（接口粒度勾选与失败重试）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    flushEndpointDraftForApply.mockResolvedValue(undefined)
     useSyncWizardStore.getState().closeWizard()
     syncApply.mockResolvedValue({ added: 0, changed: 0, removed: 0, unchanged: 0 })
     endpointUsage.mockResolvedValue({})
   })
 
-  it('默认全选：按钮计数为全部行数，应用按服务携带全部稳定键', () => {
+  it('默认全选：按钮计数为全部行数，应用按服务携带全部稳定键', async () => {
     seed({ s1: OK_RUN })
     const { container } = render(<CompareStep />, { wrapper: createQueryWrapper() })
     expect(screen.getByText('确认应用 · 2 项变更')).toBeDefined()
     fireEvent.click(screen.getByText('确认应用 · 2 项变更'))
-    expect(syncApply).toHaveBeenCalledWith('s1', ['GET /users', 'GET /orders'])
+    // applyAll 先严格 flush 草稿写通道再逐服务落库：断言等待异步落定
+    await waitFor(() => {
+      expect(syncApply).toHaveBeenCalledWith('s1', ['GET /users', 'GET /orders'])
+    })
     void container
   })
 
-  it('取消勾选行后应用：载荷只含勾选键、按钮计数随勾选集收敛', () => {
+  it('取消勾选行后应用：载荷只含勾选键、按钮计数随勾选集收敛', async () => {
     seed({ s1: OK_RUN })
     const { container } = render(<CompareStep />, { wrapper: createQueryWrapper() })
     fireEvent.click(rowCheck(container, 'GET /users'))
     expect(screen.getByText('确认应用 · 1 项变更')).toBeDefined()
     fireEvent.click(screen.getByText('确认应用 · 1 项变更'))
-    expect(syncApply).toHaveBeenCalledWith('s1', ['GET /orders'])
+    await waitFor(() => {
+      expect(syncApply).toHaveBeenCalledWith('s1', ['GET /orders'])
+    })
   })
 
   it('全部取消勾选：应用按钮禁用（空载荷不出手）', () => {
@@ -115,6 +149,31 @@ describe('CompareStep（接口粒度勾选与失败重试）', () => {
     expect(button).toHaveProperty('disabled', true)
     fireEvent.click(button)
     expect(syncApply).not.toHaveBeenCalled()
+  })
+
+  it('草稿落盘失败中止应用：toast 呈现字典文案与本地化原因，不走 reportError', async () => {
+    seed({ s1: OK_RUN })
+    const cause = new TypeError('写入超时')
+    flushEndpointDraftForApply.mockRejectedValueOnce(new DraftFlushAbortedError(cause))
+    render(<CompareStep />, { wrapper: createQueryWrapper() })
+    fireEvent.click(screen.getByText('确认应用 · 2 项变更'))
+    await waitFor(() => {
+      expect(toastError).toHaveBeenCalledWith('草稿落盘失败，已中止应用', {
+        description: '写入超时',
+      })
+    })
+    expect(reportErrorMock).not.toHaveBeenCalled()
+  })
+
+  it('应用失败（非中止错误）：仍走 reportError 统一出口', async () => {
+    seed({ s1: OK_RUN })
+    syncApply.mockRejectedValueOnce(new Error('apply failed'))
+    render(<CompareStep />, { wrapper: createQueryWrapper() })
+    fireEvent.click(screen.getByText('确认应用 · 2 项变更'))
+    await waitFor(() => {
+      expect(reportErrorMock).toHaveBeenCalled()
+    })
+    expect(toastError).not.toHaveBeenCalled()
   })
 
   it('「将删除」行呈现引用计数徽章（反查命中；无引用行无徽章）', async () => {
@@ -152,6 +211,91 @@ describe('CompareStep（接口粒度勾选与失败重试）', () => {
       expect(screen.queryByTestId('wizard-skipped-section')).toBeNull()
     })
     expect(screen.getByText('确认应用 · 3 项变更')).toBeDefined()
+  })
+
+  it('取消落定行：对比段呈中性灰「已取消」并保留行级重试', () => {
+    seed({ s1: OK_RUN, s2: { status: 'skipped', skipSource: 'cancelled' } })
+    const { container } = render(<CompareStep />, { wrapper: createQueryWrapper() })
+
+    // 取消行不与失败行同红色：图标与文案均中性灰（与运行段「已取消」同款）
+    expect(screen.getByText('已取消')).toBeDefined()
+    const icon = container.querySelector('[data-service-id="s2"] svg')!
+    expect(icon.classList.contains('text-muted-foreground')).toBe(true)
+    expect(icon.classList.contains('text-destructive')).toBe(false)
+
+    // 行级重试保留：点击重走单服务拉取
+    fireEvent.click(screen.getByText('重试'))
+    expect(syncFetch).toHaveBeenCalledWith('s2')
+  })
+
+  it('取消行重试中：呈现拉取进行态（按钮禁用保留占位）', async () => {
+    // 拉取挂起：点击重试后停在 fetching 态，断言进行态呈现不变
+    let resolveFetch: (v: unknown) => void = () => {}
+    syncFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve
+        }),
+    )
+    seed({ s1: { status: 'skipped', skipSource: 'cancelled' } })
+    const { container } = render(<CompareStep />, { wrapper: createQueryWrapper() })
+
+    fireEvent.click(screen.getByText('重试'))
+    expect(syncFetch).toHaveBeenCalledWith('s1')
+    // 重试中与失败行同一进行态：图标转拉取 spinner、按钮禁用保留占位
+    const icon = container.querySelector('[data-service-id="s1"] svg')!
+    expect(icon.classList.contains('animate-spin')).toBe(true)
+    const button = screen.getByText('重试').closest('button')!
+    expect(button).toHaveProperty('disabled', true)
+    resolveFetch({})
+  })
+
+  it('部分跳过小节：点行级重试后该行留在小节、呈进行态，跳过计数不跳', async () => {
+    // 拉取挂起：点击重试后停在 fetching 态
+    let resolveFetch: (v: unknown) => void = () => {}
+    syncFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve
+        }),
+    )
+    seed({ s1: OK_RUN, s2: { status: 'skipped', errorMessage: 'unreachable' } })
+    render(<CompareStep />, { wrapper: createQueryWrapper() })
+    expect(screen.getByText('无变化 0 · 跳过 1')).toBeDefined()
+
+    fireEvent.click(screen.getByText('重试'))
+    expect(syncFetch).toHaveBeenCalledWith('s2')
+    // 重试中的行不从小节消失：原位呈现拉取进行态（按钮禁用保留占位），计数保持
+    const section = screen.getByTestId('wizard-skipped-section')
+    const row = section.querySelector('[data-service-id="s2"]')
+    expect(row).not.toBeNull()
+    expect(row!.getAttribute('data-status')).toBe('fetching')
+    expect(row!.querySelector('svg.animate-spin')).not.toBeNull()
+    expect(screen.getByText('重试').closest('button')).toHaveProperty('disabled', true)
+    expect(screen.getByText('无变化 0 · 跳过 1')).toBeDefined()
+    resolveFetch({})
+  })
+
+  it('用户跳过行：对比段呈中性灰「已跳过」并保留行级重试（与运行段同款）', () => {
+    seed({ s1: OK_RUN, s2: { status: 'skipped', skipSource: 'skipped' } })
+    const { container } = render(<CompareStep />, { wrapper: createQueryWrapper() })
+
+    // 用户主动落定的行不与失败行同红色：图标与文案均中性灰
+    expect(screen.getByText('已跳过')).toBeDefined()
+    const icon = container.querySelector('[data-service-id="s2"] svg')!
+    expect(icon.classList.contains('text-muted-foreground')).toBe(true)
+    expect(icon.classList.contains('text-destructive')).toBe(false)
+    expect(screen.getByText('重试')).toBeDefined()
+  })
+
+  it('失败落定行：对比段维持红色失败原因与重试入口', () => {
+    seed({ s1: OK_RUN, s2: { status: 'skipped', errorMessage: 'unreachable' } })
+    const { container } = render(<CompareStep />, { wrapper: createQueryWrapper() })
+
+    expect(screen.getByText('unreachable')).toBeDefined()
+    const icon = container.querySelector('[data-service-id="s2"] svg')!
+    expect(icon.classList.contains('text-destructive')).toBe(true)
+    expect(screen.getByText('重试')).toBeDefined()
   })
 
   it('全跳过面：失败明细行带重试按钮，点击后转入拉取态', async () => {

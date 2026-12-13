@@ -5,7 +5,8 @@ import * as net from 'node:net'
 
 /**
  * 同步域 E2E 全链路：批量导入 → 首次全量入树 →
- * 改 fixture → 二次 diff → 应用 → 已移除删除与回归重导入。
+ * 改 fixture → 二次 diff → 应用 → 已移除删除与回归重导入 →
+ * 已开标签页的本地草稿参与对齐。
  *
  * 链路数据收敛在「E2E 同步工作空间」（beforeAll 建立、afterAll 级联删除并
  * 切回原空间）——真实用户空间零接触（workbench.spec 同款协议）。文档源＝
@@ -18,10 +19,16 @@ const FIXTURE_TITLE = 'E2E 演示 API'
 /** 挂消失键 POST /users 的请求体留存值（XML 信封）：场景四断言其原样重接；
  *  XML 载体不走 JSON 骨架合并，body 列在回归应用时不被改写，可逐字节比对 */
 const POST_BODY_RETAINED = JSON.stringify({ kind: 'xml', text: '<user><name>张三</name></user>' })
+/** 场景五在已开标签页的请求体里键入的用户草稿：键序 name → tagList → legacy
+ *  （与文档声明序不同），legacy 为骨架外键——应用后断言键序随文档、值保留、
+ *  legacy 被剔除 */
+const POST_BODY_EDITED = '{"name":"张三","tagList":[1,2],"legacy":"旧字段"}'
+/** POST_BODY_EDITED 里用户填的姓名（断言已填值保留时逐字比对） */
+const POST_BODY_NAME = '张三'
 
 /** beforeAll 记录的原始当前空间（afterAll 切回） */
 let originalWorkspaceId: string | null = null
-/** OpenAPI fixture 服务（文档三态：v1 首次全量 / v2 改删增 / v3 回归） */
+/** OpenAPI fixture 服务（文档四态：v1 首次全量 / v2 改删增 / v3 回归 / v4 请求体加字段） */
 let fixtureServer: http.Server | null = null
 let fixtureBaseUrl = ''
 
@@ -31,11 +38,12 @@ const jsonResponse = (res: http.ServerResponse, body: unknown): void => {
   res.end(JSON.stringify(body))
 }
 
-/** OpenAPI 3.0 文档三态：
+/** OpenAPI 3.0 文档四态：
  *  v1＝/users GET＋POST、/users/{id} GET（3 接口）
  *  v2＝GET 加 pageSize 参数（变更）、POST 消失（移除）、/users/{id} DELETE 出现（新增）
- *  v3＝POST 原样回归（消失后重导入，用户数据原地重接） */
-function openapiDoc(version: 1 | 2 | 3): Record<string, unknown> {
+ *  v3＝POST 原样回归（消失后重导入，用户数据原地重接）
+ *  v4＝POST 请求体新增 email，声明序调为 tagList → name → email（变更；非字母序） */
+function openapiDoc(version: 1 | 2 | 3 | 4): Record<string, unknown> {
   const pageParam = {
     name: 'page',
     in: 'query',
@@ -62,6 +70,8 @@ function openapiDoc(version: 1 | 2 | 3): Record<string, unknown> {
     parameters: version >= 2 ? [pageParam, pageSizeParam] : [pageParam],
     responses: okJson,
   }
+  const tagListProperty = { type: 'array', items: { type: 'integer' } }
+  const nameProperty = { type: 'string' }
   const createUser = {
     tags: ['用户'],
     summary: '创建用户',
@@ -71,10 +81,14 @@ function openapiDoc(version: 1 | 2 | 3): Record<string, unknown> {
         'application/json': {
           schema: {
             type: 'object',
-            properties: {
-              name: { type: 'string' },
-              tagList: { type: 'array', items: { type: 'integer' } },
-            },
+            properties:
+              version >= 4
+                ? {
+                    tagList: tagListProperty,
+                    name: nameProperty,
+                    email: { type: 'string' },
+                  }
+                : { name: nameProperty, tagList: tagListProperty },
           },
         },
       },
@@ -99,7 +113,7 @@ function openapiDoc(version: 1 | 2 | 3): Record<string, unknown> {
 
 /** 起随机端口 fixture 服务（openapiDoc 按 version 响应） */
 async function startFixture(): Promise<void> {
-  let docVersion: 1 | 2 | 3 = 1
+  let docVersion: 1 | 2 | 3 | 4 = 1
   fixtureServer = http.createServer((req, res) => {
     if (req.url === '/openapi.json') {
       jsonResponse(res, openapiDoc(docVersion))
@@ -113,13 +127,27 @@ async function startFixture(): Promise<void> {
   const address = fixtureServer!.address() as net.AddressInfo
   fixtureBaseUrl = `http://127.0.0.1:${address.port}`
   // 版本切换挂到 server 实例上（场景间推进链路阶段）
-  ;(fixtureServer as unknown as { setDocVersion: (v: 1 | 2 | 3) => void }).setDocVersion = (v) => {
+  ;(fixtureServer as unknown as { setDocVersion: (v: 1 | 2 | 3 | 4) => void }).setDocVersion = (
+    v,
+  ) => {
     docVersion = v
   }
 }
 
-function setFixtureVersion(version: 1 | 2 | 3): void {
-  ;(fixtureServer as unknown as { setDocVersion: (v: 1 | 2 | 3) => void }).setDocVersion(version)
+function setFixtureVersion(version: 1 | 2 | 3 | 4): void {
+  ;(fixtureServer as unknown as { setDocVersion: (v: 1 | 2 | 3 | 4) => void }).setDocVersion(
+    version,
+  )
+}
+
+/** 请求体编辑器可见文本的归一化形态：view-lines 以零宽字符承载折行、
+ *  不间断空格承载空白——与键入文本或库内文本逐字比对前先归一化并裁掉
+ *  首尾空白 */
+function visibleEditorText(text: string): string {
+  return text
+    .replace(/[\u200b\u2028\u2029]/g, '')
+    .replace(/\u00a0/g, ' ')
+    .trim()
 }
 
 /** 左栏视图切换（图标栏 nav） */
@@ -403,5 +431,75 @@ test.describe('Phase 5 同步 E2E 全链路', () => {
     expect(dto).not.toBeNull()
     const rows = JSON.parse(dto!.params) as Array<{ name: string; value: string }>
     expect(rows.find((r) => r.name === 'page')?.value).toBe('9')
+  })
+
+  test('场景五：已开标签页的本地草稿参与对齐——应用后键序随文档、已填值保留', async ({
+    appPage,
+  }) => {
+    const page = appPage
+    // 打开已同步接口的常驻 Tab（双击转正），在请求体里键入带用户值的 JSON：
+    // 键序 name → tagList → legacy 与文档声明序不同，legacy 是骨架外的键
+    await ensureTreeExpanded(page, '创建用户')
+    await treeRow(page, '创建用户').dblclick()
+    await expect(page.getByTestId('endpoint-editor')).toBeVisible()
+    await page.getByRole('tab', { name: 'Body' }).click()
+    await page
+      .getByTestId('editor-body-type-row')
+      .getByRole('tab', { name: 'JSON', exact: true })
+      .click()
+    const editor = page.getByTestId('editor-form').locator('.monaco-editor')
+    const bodyText = () => editor.locator('.view-lines').innerText()
+    await expect(editor).toBeVisible()
+    await editor.click()
+    // 先清空再整段插入：逐键 type 在 WebView2 CDP 链路会被布局 / 修饰键竞态
+    // 变形；带选区的整段替换实测会多出一对 `"}`。清空后插入才是纯插入
+    await page.keyboard.press('Control+a')
+    await page.keyboard.press('Delete')
+    await page.keyboard.insertText(POST_BODY_EDITED)
+    // 输入自检：内容必须恰为这段合法 JSON——对齐对无法解析的请求体原样保留，
+    // 输入一旦走样，后面的断言测的就不是本场景
+    await expect.poll(async () => visibleEditorText(await bodyText())).toBe(POST_BODY_EDITED)
+    // 防抖写落库后再开向导（500ms 防抖 + 余量）
+    await page.waitForTimeout(1000)
+
+    // 文档变更：POST 请求体新增 email，声明序调为 tagList → name → email。
+    // 仅调换既有字段顺序不构成变更，清单只有「创建用户」一行
+    setFixtureVersion(4)
+    await openWizardAndSyncAll(page)
+    const wizard = page.getByTestId('sync-wizard')
+    await wizard.getByTestId('wizard-compare').waitFor()
+    await wizard.getByRole('button', { name: '确认应用 · 1 项变更' }).click()
+    await expect(wizard.getByText('同步完成')).toBeVisible()
+    await wizard.getByRole('button', { name: '完成', exact: true }).click()
+    await expect(wizard).toBeHidden()
+
+    // 库内：应用前内存草稿已落盘参与对齐，对齐写回按文档声明序、保留用户值、
+    // 补新键的类型占位（string → 空串）、剔除骨架外的键
+    const workspaceId = ((await invokeIpc(page, 'workspace.list')) as { currentId: string })
+      .currentId
+    const tree = (await invokeIpc(page, 'tree.get', { workspaceId })) as {
+      services: Array<{ id: string; name: string }>
+    }
+    const serviceId = tree.services.find((s) => s.name === FIXTURE_TITLE)!.id
+    const dto = (await invokeIpc(page, 'user_data.get', {
+      serviceId,
+      key: 'POST /users',
+    })) as { body: string | null } | null
+    expect(dto?.body).not.toBeNull()
+    const envelope = JSON.parse(dto!.body!) as { kind: string; text: string }
+    expect(envelope.kind).toBe('json')
+    const aligned = JSON.parse(envelope.text) as Record<string, unknown>
+    expect(Object.keys(aligned)).toEqual(['tagList', 'name', 'email'])
+    expect(aligned.name).toBe(POST_BODY_NAME)
+    expect(aligned.tagList).toEqual([1, 2])
+    expect(aligned.email).toBe('')
+    expect('legacy' in aligned).toBe(false)
+
+    // 标签页全程未关：应用后以对齐结果重新播种——编辑器内容与库内逐字一致
+    // （键序随文档声明序，已填的值原样，骨架外的 legacy 不再出现）
+    if (!(await editor.isVisible().catch(() => false))) {
+      await page.getByRole('tab', { name: 'Body' }).click()
+    }
+    await expect.poll(async () => visibleEditorText(await bodyText())).toBe(envelope.text)
   })
 })

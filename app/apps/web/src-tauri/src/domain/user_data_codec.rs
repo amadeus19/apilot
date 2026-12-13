@@ -201,19 +201,19 @@ mod tests {
     use super::*;
 
     /// 铺行契约：值恒空、默认启用、type/description 有值才携带（键序＝
-    /// serde_json Map 字母序，前端按字段名取值不依赖键序；加字段时的双端
-    /// 对锚点）。
+    /// 字段声明序 name/value/enabled/type/description，前端按字段名取值
+    /// 不依赖键序；加字段时的双端对锚点）。
     #[test]
     fn scaffold_row_shape_matches_front_end_contract() {
         let row = scaffold_kv_row("page", "integer", Some("页码")).to_string();
         assert_eq!(
             row,
-            r#"{"description":"页码","enabled":true,"name":"page","type":"integer","value":""}"#
+            r#"{"name":"page","value":"","enabled":true,"type":"integer","description":"页码"}"#
         );
 
         let bare = scaffold_kv_row("q", "", None).to_string();
         assert_eq!(
-            bare, r#"{"enabled":true,"name":"q","value":""}"#,
+            bare, r#"{"name":"q","value":"","enabled":true}"#,
             "空 type 不携带键"
         );
     }

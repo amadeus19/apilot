@@ -204,6 +204,10 @@ export const settings = {
     'v{version} has been downloaded and verified. Restart now to install? The app will close — reopen it once the installer finishes.',
   updateInstallNow: 'Install now',
   updateLater: 'Later',
+  updateRollbackReadyTitle: 'Rollback ready',
+  updateRollbackReadyDesc:
+    'Rollback package v{version} has been downloaded and verified. Restart now and roll back to this version? The app will close; please reopen it once the rollback completes.',
+  updateRollbackNow: 'Roll back now',
   updateReadyWaiting: 'v{version} is downloaded and verified; restart to finish the install',
   updateRollbackReadyWaiting:
     'Rollback package v{version} is ready: install any time in this session; it must be downloaded again after a restart',

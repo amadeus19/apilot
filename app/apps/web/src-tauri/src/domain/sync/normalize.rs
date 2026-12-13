@@ -305,8 +305,8 @@ fn media_type_rank(media_type: &str) -> u8 {
 
 /// 多媒体类型候选择优：按 [`media_type_rank`] 取权重最小者（同权重保持
 /// 声明序取先）。Swashbuckle 等生成器常见一个 requestBody / response 声明
-/// 多个 JSON 媒型，而 JSON 对象键序使 `application/*+json` 之类变体排在
-/// 精确 application/json 之前——直接取首键会选错媒型。
+/// 多个 JSON 媒型，且文档声明序不保证精确 application/json 在前
+/// （`application/*+json` 之类变体可能排在它前面）——直接取首键会选错媒型。
 fn pick_media_type<'a>(candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
     let mut best: Option<(&'a str, u8)> = None;
     for candidate in candidates {
@@ -811,8 +811,9 @@ fn unify_v3_ref_response(
 }
 
 fn unify_v3_response(response: &v3::Response, doc: &v3::OpenAPI) -> UnifiedResponse {
-    // 多 content 候选择优（生成器常见一个响应声明多个 JSON 媒型，键序字母
-    // 序不可靠）：按 JSON 家族权重取先，schema / example 随所选媒型
+    // 多 content 候选择优（生成器常见一个响应声明多个 JSON 媒型，声明序
+    // 不保证精确 application/json 在前）：按 JSON 家族权重取先，schema /
+    // example 随所选媒型
     let picked = pick_media_type(response.content.iter().map(|(ct, _)| ct.as_str()));
     let picked_media = picked.and_then(|ct| response.content.get(ct));
     let schema = picked_media
@@ -831,7 +832,8 @@ fn unify_v3_response(response: &v3::Response, doc: &v3::OpenAPI) -> UnifiedRespo
 
 fn unify_v3_request_body(body: &v3::RequestBody, doc: &v3::OpenAPI) -> UnifiedRequestBody {
     // 多 content 候选择优（生成器常见一个 requestBody 声明多个 JSON 媒型，
-    // 键序字母序不可靠）：按 JSON 家族权重取先，schema / example 随所选媒型
+    // 声明序不保证精确 application/json 在前）：按 JSON 家族权重取先，
+    // schema / example 随所选媒型
     let picked = pick_media_type(body.content.iter().map(|(ct, _)| ct.as_str()));
     let picked_media = picked.and_then(|ct| body.content.get(ct));
     let content_type = picked
@@ -1067,6 +1069,66 @@ mod tests {
         assert_eq!(list.title, "查询用户列表");
         assert_eq!(list.category.as_deref(), Some("用户"));
         assert_eq!(list.description.as_deref(), Some("分页返回全部用户"));
+    }
+
+    /// 归一保序（Swagger 2.0）：属性声明序非字母序的文档，operations 按
+    /// paths 文档序装配、properties 保持文档声明序。
+    #[test]
+    fn v2_properties_and_operations_keep_document_declaration_order() {
+        // paths 声明序 /zulu → /alpha（非字母序）；properties 声明序
+        // zeta → alpha → mid（非字母序）
+        let raw = r##"{"swagger":"2.0","info":{"title":"保序","version":"1"},
+            "paths":{
+              "/zulu":{"get":{"responses":{"200":{"description":"ok",
+                "schema":{"type":"object","properties":{
+                  "zeta":{"type":"string"},
+                  "alpha":{"type":"integer"},
+                  "mid":{"type":"boolean"}}}}}}},
+              "/alpha":{"get":{"responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        let keys: Vec<&str> = doc.operations.iter().map(|op| op.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            vec!["GET /zulu", "GET /alpha"],
+            "operations 按文档 paths 迭代序"
+        );
+        let schema = doc.operations[0].responses[0].schema.as_ref().unwrap();
+        let names: Vec<&str> = schema.properties.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["zeta", "alpha", "mid"],
+            "properties 保持文档声明序"
+        );
+    }
+
+    /// 归一保序（OpenAPI 3.0）：属性声明序非字母序的文档，operations 按
+    /// paths 文档序装配、properties 保持文档声明序。
+    #[test]
+    fn v3_properties_and_operations_keep_document_declaration_order() {
+        // paths 声明序 /zulu → /alpha（非字母序）；properties 声明序
+        // zeta → alpha → mid（非字母序）
+        let raw = r##"{"openapi":"3.0.1","info":{"title":"保序","version":"1"},
+            "paths":{
+              "/zulu":{"get":{"responses":{"200":{"description":"ok","content":{"application/json":{
+                "schema":{"type":"object","properties":{
+                  "zeta":{"type":"string"},
+                  "alpha":{"type":"integer"},
+                  "mid":{"type":"boolean"}}}}}}}}},
+              "/alpha":{"get":{"responses":{"200":{"description":"ok"}}}}}}"##;
+        let doc = normalize(raw).unwrap();
+        let keys: Vec<&str> = doc.operations.iter().map(|op| op.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            vec!["GET /zulu", "GET /alpha"],
+            "operations 按文档 paths 迭代序"
+        );
+        let schema = doc.operations[0].responses[0].schema.as_ref().unwrap();
+        let names: Vec<&str> = schema.properties.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            vec!["zeta", "alpha", "mid"],
+            "properties 保持文档声明序"
+        );
     }
 
     /// 靶机真文档（utoipa 生成的 OpenAPI 3.2.0）可归一——版本矩阵 3.x 全系
@@ -1379,7 +1441,7 @@ mod tests {
     }
 
     /// 多 content 媒体类型择优（请求体）：Swashbuckle 产物四 JSON 媒型同现
-    /// （serde_json Map 字母序使 `application/*+json` 排最前），按「精确
+    /// （文档声明序把 `application/*+json` 排最前），按「精确
     /// application/json ＞ +json 变体与 text/json ＞ 其余」取先。
     #[test]
     fn request_body_picks_exact_json_among_multiple_media_types() {

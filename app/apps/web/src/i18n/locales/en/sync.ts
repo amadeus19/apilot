@@ -48,6 +48,8 @@ export const sync = {
     removedUsageCount: '{count} workflow(s) reference this',
     applyButton: 'Apply · {count} changes',
     applying: 'Applying…',
+    // 应用中止（草稿落盘失败的 toast 标题；原因随描述呈现原始错误）
+    draftFlushAborted: 'Draft flush failed, apply aborted',
     noChanges: 'Everything matches the snapshot · no changes',
     noChangesSkippedTitle: '{services} services unchanged · {skipped} fetches failed',
     closeHint: 'Close discards everything, nothing will be written',

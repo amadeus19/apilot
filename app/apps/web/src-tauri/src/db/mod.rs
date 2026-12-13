@@ -191,7 +191,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(applied.0, 20);
+        assert_eq!(applied.0, 21);
         pool.close().await;
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -204,7 +204,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(applied.0, 20, "headless 装配同样要跑完全部迁移");
+        assert_eq!(applied.0, 21, "headless 装配同样要跑完全部迁移");
         pool.close().await;
         let _ = std::fs::remove_dir_all(&dir);
     }

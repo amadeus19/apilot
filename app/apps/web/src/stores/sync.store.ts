@@ -11,6 +11,7 @@ import {
 } from '@/features/sync/sync-api'
 import { workbenchKeys } from '@/services/workbench-api'
 import { localizeIpcError } from '@/services/error-center'
+import { flushEndpointDraftForApply } from '@/services/exit-flush'
 import { toIpcError } from '@/services/ipc'
 import type { DiffOutcome } from '@/features/sync/diff-contract'
 import { useSettingsStore } from '@/stores/settings.store'
@@ -83,6 +84,11 @@ interface SyncWizardState {
   runs: Record<string, ServiceRunState>
   /** 应用段进行中（确认按钮禁用面） */
   applying: boolean
+  /** serviceId → 同步应用代次（该服务每次应用成功后递增，单调不减，跨向导
+   *  会话保留）：接口编辑器订阅所属服务的代次，推进即以最新取数强制重播种
+   *  已开 Tab 的草稿（不受已编辑限制——应用前草稿已落盘参与对齐，对齐同名
+   *  键保留用户值）；代次本身无业务值，只作变化信号 */
+  applyEpochs: Record<string, number>
   /** serviceId → 应用结果（完成段呈现） */
   applyOutcomes: Record<string, ApplyOutcomeDto>
   /** 最近一次应用汇总（完成段呈现；phase=done 时必有值） */
@@ -115,10 +121,13 @@ interface SyncWizardState {
    *  服务时绕过不发起。仅对排队行生效，其余态忽略 */
   skipService: (serviceId: string) => void
   /** 应用段：按确认段勾选集逐服务 apply（serviceId → 勾选稳定键集；空集
-   *  服务跳过＝不写），完成后进 done。queryClient 由调用组件注入，每服务
-   *  apply 成功即失效其用户数据与接口文档查询前缀（对齐结果回流到已打开
-   *  的接口 Tab——Tab 按身份单实例复用，不失效则重开前恒旧值；文档抽屉
-   *  同理，失效回流让打开中的抽屉即时刷新） */
+   *  服务跳过＝不写），完成后进 done。任何服务落库前先严格 flush 草稿写
+   *  通道（失败即中止应用——不调用 sync.apply、错误上抛、向导留在对比
+   *  段）。queryClient 由调用组件注入，每服务 apply 成功即失效其用户数据
+   *  与接口文档查询前缀（对齐结果回流到已打开的接口 Tab——Tab 按身份单
+   *  实例复用，不失效则重开前恒旧值；文档抽屉同理，失效回流让打开中的
+   *  抽屉即时刷新）并递增其应用代次（编辑器据此以回流取数强制重播种，
+   *  不受已编辑限制） */
   applyAll: (
     selections: Record<string, string[]>,
     queryClient?: QueryClient,
@@ -180,6 +189,9 @@ function initial(): Pick<
 
 export const useSyncWizardStore = create<SyncWizardState>((set, get) => ({
   ...initial(),
+  // 应用代次不在 initial() 内：closeWizard 的会话态全量重置不回收它，
+  // 编辑器的「上次播种代次」基准因此始终单调可比
+  applyEpochs: {},
 
   openWizard: () => set({ open: true, phase: 'select' }),
 
@@ -267,6 +279,11 @@ export const useSyncWizardStore = create<SyncWizardState>((set, get) => ({
     }
     const outcomes: Record<string, ApplyOutcomeDto> = {}
     try {
+      // 落库前置：任何服务应用前严格 flush 草稿写通道——已开标签页的本地
+      // 草稿（含在途与待发的防抖写）先落盘参与对齐，应用后的重播种才不丢
+      // 已填值。flush 失败即中止应用：syncApply 零调用、applying 复位、
+      // 错误向上抛（向导留在对比段，由调用方错误出口上报）
+      await flushEndpointDraftForApply()
       for (const [serviceId, keys] of Object.entries(selections)) {
         // 只应用拉取成功的服务（跳过者本轮无输入面）；勾选集空＝该服务
         // 无勾选行，不落任何数据，直接跳过
@@ -278,6 +295,9 @@ export const useSyncWizardStore = create<SyncWizardState>((set, get) => ({
         // 回流新 definition；部分服务失败时已成功者不陪绑
         queryClient?.invalidateQueries({ queryKey: workbenchKeys.userDataService(serviceId) })
         queryClient?.invalidateQueries({ queryKey: workbenchKeys.endpointDocService(serviceId) })
+        // 应用代次推进（失效发起之后递增）：编辑器的强制重播种据此触发，
+        // 播种时机被查询在途态挡在回流之后，见到的恒为对齐后的最新取数
+        bumpApplyEpoch(serviceId)
         // 消失键联动关闭：按本服务返回的被删稳定键精确匹配打开的接口 Tab
         // （serviceId + key，含预览 Tab），走现成批量关闭链路一次移除——
         // 在途请求取消、临时文件清理、会话落库随既有关闭订阅自动发生；
@@ -324,6 +344,17 @@ function patchRun(serviceId: string, patch: Partial<ServiceRunState>, runToken: 
     if (!current) return state
     return { runs: { ...state.runs, [serviceId]: { ...current, ...patch } } }
   })
+}
+
+/** 服务应用代次推进（applyAll 成功路径专用）：按服务单调递增，跨向导会话
+ *  保留（closeWizard 不回收），保证编辑器的「上次播种代次」基准始终可比 */
+function bumpApplyEpoch(serviceId: string): void {
+  useSyncWizardStore.setState((state) => ({
+    applyEpochs: {
+      ...state.applyEpochs,
+      [serviceId]: (state.applyEpochs[serviceId] ?? 0) + 1,
+    },
+  }))
 }
 
 /** 本次运行是否仍然有效：关闭向导或被新会话取代后，phase 与代次都不再

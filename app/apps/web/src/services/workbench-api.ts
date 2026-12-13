@@ -6,7 +6,8 @@
  * - ['user-data', serviceId, key]：草稿单键（mutation 不失效任何 key；
  *   同步应用按 ['user-data', serviceId] 前缀失效回流）
  * - ['endpoint-doc', serviceId, key]：接口文档抽屉取数（同步应用按
- *   ['endpoint-doc', serviceId] 前缀失效回流）
+ *   ['endpoint-doc', serviceId] 前缀失效回流；存量定义回刷完成按
+ *   ['endpoint-doc'] 根前缀整树失效回流）
  * 失效策略：workspace mutation → ['workspaces']（切换另失效新空间 tree）；
  * service / category / endpoint / pin mutation → ['workspaces', id, 'tree']。
  */
@@ -124,6 +125,8 @@ export const workbenchKeys = {
   endpointDoc: (serviceId: string, key: string) => ['endpoint-doc', serviceId, key] as const,
   /** 服务级前缀：整服务的接口文档查询批量失效（同步应用后打开中的抽屉即时回流） */
   endpointDocService: (serviceId: string) => ['endpoint-doc', serviceId] as const,
+  /** 根前缀：跨全部服务的接口文档查询整树失效（全局一次性事件——存量定义回刷完成） */
+  endpointDocRoot: () => ['endpoint-doc'] as const,
 }
 
 // —— workspace.*（7） ——

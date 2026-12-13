@@ -79,9 +79,11 @@ pub async fn check_reachable(path: &str) -> Result<(), AppError> {
             // NotFound 单列（最常见的输错路径形态），其余 IO/网络错误原样带上
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 Err("path does not exist".to_owned())
-            }
+        
+    }
             Err(err) => Err(format!("path is not reachable: {err}")),
-        }
+    
+    }
     });
     match tokio::time::timeout(Duration::from_millis(UPDATE_SOURCE_CHECK_TIMEOUT_MS), check).await {
         Ok(Ok(result)) => result.map_err(|reason| {
@@ -98,6 +100,7 @@ pub async fn check_reachable(path: &str) -> Result<(), AppError> {
             crate::error::codes::UPDATE_SOURCE_UNREACHABLE,
             format!("update source check timed out after {UPDATE_SOURCE_CHECK_TIMEOUT_MS}ms"),
         )),
+
     }
 }
 
@@ -147,6 +150,7 @@ fn platform_key_for(arch: &str) -> Option<&'static str> {
         "x86_64" => Some("windows-x86_64"),
         "aarch64" => Some("windows-aarch64"),
         _ => None,
+
     }
 }
 
@@ -212,6 +216,7 @@ fn parse_manifest(raw: &str) -> Result<Manifest, ManifestError> {
             "unsupported manifestVersion {}",
             manifest.manifest_version
         )));
+
     }
     semver::Version::parse(&manifest.version).map_err(|err| {
         ManifestError::Invalid(format!("manifest version is not valid semver: {err}"))
@@ -248,6 +253,7 @@ fn manifest_status(err: &ManifestError) -> &'static str {
     match err {
         ManifestError::Unreadable(_) => "unreachable",
         ManifestError::Invalid(_) => "invalid_manifest",
+
     }
 }
 
@@ -256,10 +262,13 @@ fn manifest_download_error(err: ManifestError) -> AppError {
     match err {
         ManifestError::Unreadable(reason) => {
             AppError::new(crate::error::codes::UPDATE_MANIFEST_UNREADABLE, reason)
-        }
+    
+    }
         ManifestError::Invalid(reason) => {
             AppError::new(crate::error::codes::UPDATE_MANIFEST_INVALID, reason)
-        }
+    
+    }
+
     }
 }
 
@@ -270,6 +279,7 @@ fn note_status_result(status: &'static str, note: impl Into<String>) -> CheckUpd
         latest_version: None,
         notes: Some(note.into()),
         tag: None,
+
     }
 }
 
@@ -338,7 +348,9 @@ pub async fn check_for_update(
             mirror_prefix,
         } => {
             check_cloud_source(&base_url, &mirror_prefix, &CloudHttpPolicy::default()).await
-        }
+    
+    }
+
     }
 }
 
@@ -359,7 +371,8 @@ async fn check_folder_source(path: &str) -> Result<CheckUpdatesResult, AppError>
                 return Err(AppError::internal(format!(
                     "update source read failed: {err}"
                 )));
-            }
+        
+    }
             // 超时（UNC 不可达等）
             Err(_elapsed) => return Ok(unreachable_status(format!(
                 "timed out after {UPDATE_SOURCE_CHECK_TIMEOUT_MS}ms"
@@ -383,7 +396,8 @@ async fn check_cloud_source(
                 cloud_manifest_status(&err),
                 err.reason().to_owned(),
             ));
-        }
+    
+    }
     };
     Ok(manifest_check_result(manifest).unwrap_or_else(|err| manifest_error_status(&err)))
 }
@@ -431,6 +445,7 @@ fn emit_download_progress(
         })
     {
         sink("update://download-progress", &value);
+
     }
 }
 
@@ -507,7 +522,8 @@ fn parse_update_source(value: Option<&serde_json::Value>) -> Option<UpdateSource
                 base_url,
                 mirror_prefix,
             })
-        }
+    
+    }
         // folder 显式判别；kind 缺失（旧数据）同样按 folder
         None | Some("folder") => {
             let path = v
@@ -516,9 +532,11 @@ fn parse_update_source(value: Option<&serde_json::Value>) -> Option<UpdateSource
                 .map(str::trim)
                 .filter(|s| !s.is_empty())?;
             Some(UpdateSourceConfig::Folder { path: path.to_owned() })
-        }
+    
+    }
         // 未知判别值：按未配置引导（前端展示默认态，不按猜出的源执行）
         Some(_) => None,
+
     }
 }
 
@@ -548,6 +566,7 @@ fn download_and_verify_blocking(
     })?;
     if token.is_cancelled() {
         return Err(cancelled());
+
     }
     emit_download_progress(
         sink,
@@ -577,6 +596,7 @@ fn verify_and_stage(
                 platform.size
             ),
         ));
+
     }
 
     // sha256 复核（内存字节上计算；包 ~4MB，上限护栏内可接受）
@@ -590,6 +610,7 @@ fn verify_and_stage(
                 platform.sha256
             ),
         ));
+
     }
 
     // minisign 验签（官方 updater 同款 Ed25519；签名对象 = 安装包文件字节）。
@@ -652,6 +673,7 @@ fn verify_and_stage(
                 final_path.display()
             ),
         ));
+
     }
 
     Ok(StagedUpdateInfo {
@@ -684,7 +706,9 @@ impl Default for CloudHttpPolicy {
             download_read_timeout: Duration::from_millis(UPDATE_CLOUD_READ_TIMEOUT_MS),
             extra_attempts: UPDATE_CLOUD_RETRY_ATTEMPTS,
             base_delay: Duration::from_millis(UPDATE_CLOUD_RETRY_BASE_DELAY_MS),
-        }
+    
+    }
+
     }
 }
 
@@ -706,7 +730,9 @@ impl CloudRequestError {
     fn reason(&self) -> &str {
         match self {
             Self::NotFound(r) | Self::Unreachable(r) | Self::RetriesExhausted(r) => r,
-        }
+    
+    }
+
     }
 }
 
@@ -722,7 +748,9 @@ impl CloudManifestError {
         match self {
             Self::Request(err) => err.reason(),
             Self::Invalid(r) => r,
-        }
+    
+    }
+
     }
 }
 
@@ -732,6 +760,7 @@ fn cloud_manifest_status(err: &CloudManifestError) -> &'static str {
     match err {
         CloudManifestError::Invalid(_) => "invalid_manifest",
         CloudManifestError::Request(_) => "unreachable",
+
     }
 }
 
@@ -740,13 +769,17 @@ fn cloud_request_error(err: CloudRequestError) -> AppError {
     match err {
         CloudRequestError::NotFound(reason) => {
             AppError::new(crate::error::codes::UPDATE_SOURCE_NOT_FOUND, reason)
-        }
+    
+    }
         CloudRequestError::Unreachable(reason) => {
             AppError::new(crate::error::codes::UPDATE_SOURCE_UNREACHABLE, reason)
-        }
+    
+    }
         CloudRequestError::RetriesExhausted(reason) => {
             AppError::new(crate::error::codes::UPDATE_SOURCE_RETRIES_EXHAUSTED, reason)
-        }
+    
+    }
+
     }
 }
 
@@ -756,7 +789,9 @@ fn cloud_manifest_download_error(err: CloudManifestError) -> AppError {
         CloudManifestError::Request(err) => cloud_request_error(err),
         CloudManifestError::Invalid(reason) => {
             AppError::new(crate::error::codes::UPDATE_MANIFEST_INVALID, reason)
-        }
+    
+    }
+
     }
 }
 
@@ -775,6 +810,7 @@ fn apply_mirror_prefix(prefix: &str, url: &str) -> String {
         url.to_owned()
     } else {
         format!("{prefix}{url}")
+
     }
 }
 
@@ -859,20 +895,24 @@ async fn get_with_retry(
                 policy.base_delay * 4u32.saturating_pow(attempt - 1)
             });
             tokio::time::sleep(delay).await;
-        }
+    
+    }
         match client.get(url).send().await {
             Ok(resp) => {
                 let status = resp.status();
                 if status.is_success() {
                     return Ok(resp);
-                }
+            
+    }
                 let reason = format!("HTTP {status} for {url}");
                 if status.as_u16() == 404 {
                     return Err(CloudRequestError::NotFound(reason));
-                }
+            
+    }
                 if status.is_client_error() {
                     return Err(CloudRequestError::Unreachable(reason));
-                }
+            
+    }
                 // 429/5xx：可重试，记录失败并按 Retry-After（若有）退避
                 last_err = CloudRequestError::RetriesExhausted(reason);
                 if status.as_u16() == 429 {
@@ -884,13 +924,18 @@ async fn get_with_retry(
                         .map(|secs| {
                             Duration::from_secs(secs.min(UPDATE_CLOUD_RETRY_AFTER_CAP_SECS))
                         });
-                }
-            }
+            
+    }
+        
+    }
             Err(err) => {
                 // 网络错（含连接 / 读超时）一律视为可重试
                 last_err = CloudRequestError::RetriesExhausted(format!("request failed: {err}"));
-            }
-        }
+        
+    }
+    
+    }
+
     }
     Err(last_err)
 }
@@ -920,7 +965,9 @@ async fn fetch_cloud_manifest(
             return Err(CloudManifestError::Invalid(format!(
                 "manifest too large: {len} bytes exceeds limit {MAX_MANIFEST_BYTES}"
             )));
-        }
+    
+    }
+
     }
     let mut raw_bytes: Vec<u8> = Vec::new();
     let mut resp = resp;
@@ -931,16 +978,21 @@ async fn fetch_cloud_manifest(
                     return Err(CloudManifestError::Invalid(format!(
                         "manifest too large: exceeds limit {MAX_MANIFEST_BYTES}"
                     )));
-                }
+            
+    }
                 raw_bytes.extend_from_slice(&chunk);
-            }
+        
+    }
             Ok(None) => break,
             Err(err) => {
                 return Err(CloudManifestError::Request(CloudRequestError::Unreachable(
                     format!("manifest body read failed: {err}"),
                 )));
-            }
-        }
+        
+    }
+    
+    }
+
     }
     let raw = String::from_utf8(raw_bytes)
         .map_err(|_| CloudManifestError::Invalid("manifest is not valid UTF-8".to_owned()))?;
@@ -950,7 +1002,9 @@ async fn fetch_cloud_manifest(
         Err(ManifestError::Invalid(reason)) => Err(CloudManifestError::Invalid(reason)),
         Err(ManifestError::Unreadable(reason)) => {
             Err(CloudManifestError::Request(CloudRequestError::Unreachable(reason)))
-        }
+    
+    }
+
     }
 }
 
@@ -973,7 +1027,9 @@ async fn collect_asset_bytes(
                 crate::error::codes::UPDATE_CHECKSUM_MISMATCH,
                 format!("asset size {len} exceeds cap {max_bytes}"),
             ));
-        }
+    
+    }
+
     }
     let mut resp = resp;
     let mut bytes: Vec<u8> = Vec::new();
@@ -996,7 +1052,8 @@ async fn collect_asset_bytes(
                 crate::error::codes::UPDATE_CHECKSUM_MISMATCH,
                 format!("asset size exceeds cap {max_bytes}"),
             ));
-        }
+    
+    }
         bytes.extend_from_slice(&chunk);
         // 未收满的中间态按限频发射；已收齐的留给收尾一发（received == total）
         if (bytes.len() as u64) < total {
@@ -1009,8 +1066,11 @@ async fn collect_asset_bytes(
                     total,
                 );
                 last_emit = Some(now);
-            }
-        }
+        
+    }
+    
+    }
+
     }
     // 收尾一发（不受限频）：字节已收齐的确定态
     emit_download_progress(
@@ -1042,7 +1102,8 @@ async fn download_cloud_update(
     let manifest = tokio::select! {
         manifest = fetch_cloud_manifest(base_url, mirror_prefix, policy) => {
             manifest.map_err(cloud_manifest_download_error)?
-        }
+    
+    }
         _ = token.cancelled() => return Err(cancelled()),
     };
     let platform = select_platform(&manifest).map_err(manifest_download_error)?;
@@ -1111,7 +1172,8 @@ pub async fn download_update(
                     Ok(Ok(result)) => result,
                     Ok(Err(err)) => {
                         Err(AppError::internal(format!("update download failed: {err}")))
-                    }
+                
+    }
                     Err(_elapsed) => Err(AppError::new(
                         crate::error::codes::UPDATE_DOWNLOAD_TIMED_OUT,
                         format!(
@@ -1121,8 +1183,10 @@ pub async fn download_update(
                     )),
                 },
                 _ = token.cancelled() => Err(cancelled()),
-            }
-        }
+        
+    }
+    
+    }
         UpdateSourceConfig::Cloud {
             base_url,
             mirror_prefix,
@@ -1135,7 +1199,9 @@ pub async fn download_update(
                 token,
             )
             .await
-        }
+    
+    }
+
     }
 }
 
@@ -1156,12 +1222,14 @@ impl StagedUpdate {
     /// 就绪包最终名（下载落盘与 boot 扫描共用同一常量防漂移）
     fn staged_file_name(version: &str) -> String {
         format!("{STAGED_UPDATE_PREFIX}{version}.exe")
+
     }
 
     /// `.part` 落盘中态名：写 `.part` → 校验已过 → 同卷 rename 到最终名；
     /// boot 扫描不识别该后缀，下载中断残留不误报就绪。
     fn part_file_name(version: &str) -> String {
         format!("{}.part", Self::staged_file_name(version))
+
     }
 
     /// IPC 入口构造（install / discard）：版本号校验通过后推导路径，任何外部
@@ -1173,11 +1241,13 @@ impl StagedUpdate {
                 crate::error::codes::INVALID_ARGUMENT,
                 format!("not a staged update version: {version:?}"),
             ));
-        }
+    
+    }
         Ok(Self {
             version: version.to_owned(),
             path: std::env::temp_dir().join(Self::staged_file_name(version)),
         })
+
     }
 
     /// boot 扫场构造：父目录必须是系统临时目录且文件名匹配就绪包命名；
@@ -1193,11 +1263,13 @@ impl StagedUpdate {
                 version,
                 path: path.to_path_buf(),
             })
+
     }
 
     /// 版本号（DTO 直出；路径不越过 IPC 边界）
     pub fn version(&self) -> &str {
         &self.version
+
     }
 
     /// 安装前置校验：暂存包文件存在（重启后误调 / 手工清理过的暂存包拒绝）。
@@ -1208,8 +1280,10 @@ impl StagedUpdate {
                 crate::error::codes::UPDATE_INSTALL_FAILED,
                 format!("staged installer missing: {}", self.path.display()),
             ));
-        }
+    
+    }
         Ok(())
+
     }
 
     /// 安装意向标记路径（最终名 + `.attempt` 后缀，仍在自产命名空间内）。
@@ -1220,6 +1294,7 @@ impl StagedUpdate {
         let mut name = self.path.clone().into_os_string();
         name.push(ATTEMPT_MARKER_SUFFIX);
         PathBuf::from(name)
+
     }
 
     /// 安装失败标记路径（最终名 + `.failed` 后缀）：spawn 失败同步留痕。
@@ -1227,6 +1302,7 @@ impl StagedUpdate {
         let mut name = self.path.clone().into_os_string();
         name.push(FAILURE_MARKER_SUFFIX);
         PathBuf::from(name)
+
     }
 
     /// 记录安装意向（退出序列末尾、spawn 安装器之前）：下轮 boot 以
@@ -1235,14 +1311,18 @@ impl StagedUpdate {
     pub fn record_attempt(&self) {
         if let Err(err) = std::fs::write(self.attempt_marker_path(), &self.version) {
             tracing::warn!(error = %err, "failed to write install attempt marker");
-        }
+    
+    }
+
     }
 
     /// 记录安装失败（spawn 失败同步可知；安装器中途失败由意向标记兜底感知）
     pub fn record_failure(&self) {
         if let Err(err) = std::fs::write(self.failure_marker_path(), &self.version) {
             tracing::warn!(error = %err, "failed to write install failure marker");
-        }
+    
+    }
+
     }
 
     /// 清除安装标记（幂等尽力而为；成功路径由扫场清理，discard 一并清理）
@@ -1253,9 +1333,13 @@ impl StagedUpdate {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
                 Err(err) => {
                     tracing::warn!(error = %err, path = %marker.display(), "failed to clear install marker")
-                }
-            }
-        }
+            
+    }
+        
+    }
+    
+    }
+
     }
 
     /// 启动静默安装器（退出序列末尾调用，应用随即退出，不等待安装器）：
@@ -1276,6 +1360,7 @@ impl StagedUpdate {
                     format!("failed to launch installer: {err}"),
                 )
             })
+
     }
 
     /// 删除暂存包（完成提示后清理）：文件不存在视为幂等成功；
@@ -1289,7 +1374,9 @@ impl StagedUpdate {
                 crate::error::codes::UPDATE_DISCARD_FAILED,
                 format!("failed to discard staged update: {err}"),
             )),
-        }
+    
+    }
+
     }
 }
 
@@ -1359,7 +1446,8 @@ pub fn list_staged_updates() -> StagedUpdates {
         Err(err) => {
             tracing::warn!(error = %err, "list staged updates: read temp dir failed");
             return result;
-        }
+    
+    }
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
@@ -1369,28 +1457,35 @@ pub fn list_staged_updates() -> StagedUpdates {
         if name.starts_with(STAGED_UPDATE_PREFIX) && name.ends_with(".part") {
             if let Err(err) = std::fs::remove_file(&path) {
                 tracing::warn!(error = %err, path = %path.display(), "prune partial staged update failed");
-            }
+        
+    }
             continue;
-        }
+    
+    }
         // 失败标记（spawn 失败留痕）：一次性反馈后清除
         if let Some(version) = parse_marker_version(&name, FAILURE_MARKER_SUFFIX) {
             if let Err(err) = std::fs::remove_file(&path) {
                 tracing::warn!(error = %err, path = %path.display(), "clear failure marker failed");
-            }
+        
+    }
             result.install_failed = Some(StagedUpdateInfo { version });
             continue;
-        }
+    
+    }
         // 意向标记：版本 = 当前 → 安装已完成（标记失效即清）；≠ 当前 →
         // 上次安装未完成，一次性反馈（暂存包保留，ready 续接可重试）
         if let Some(version) = parse_marker_version(&name, ATTEMPT_MARKER_SUFFIX) {
             if let Err(err) = std::fs::remove_file(&path) {
                 tracing::warn!(error = %err, path = %path.display(), "clear attempt marker failed");
-            }
+        
+    }
             if version != current {
                 result.install_failed = Some(StagedUpdateInfo { version });
-            }
+        
+    }
             continue;
-        }
+    
+    }
         let Some(staged) = StagedUpdate::from_entry(&path) else {
             continue;
         };
@@ -1405,20 +1500,27 @@ pub fn list_staged_updates() -> StagedUpdates {
                     result.ready = Some(StagedUpdateInfo {
                         version: staged.version,
                     });
-                }
-            }
+            
+    }
+        
+    }
             Some(std::cmp::Ordering::Equal) => {
                 result.finished = Some(StagedUpdateInfo {
                     version: staged.version,
                 });
-            }
+        
+    }
             // 低于当前（或比较不可得，from_entry 已保证合法，防御性归入清理）
             _ => {
                 if let Err(err) = std::fs::remove_file(&path) {
                     tracing::warn!(error = %err, path = %path.display(), "prune stale staged update failed");
-                }
-            }
-        }
+            
+    }
+        
+    }
+    
+    }
+
     }
     result
 }
@@ -1437,6 +1539,7 @@ mod tests {
     async fn existing_dir_passes() {
         let dir = std::env::temp_dir();
         check_reachable(dir.to_str().unwrap()).await.unwrap();
+
     }
 
     #[tokio::test]
@@ -1448,6 +1551,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_SOURCE_UNREACHABLE");
         assert!(err.message.contains("does not exist"));
+
     }
 
     #[tokio::test]
@@ -1459,15 +1563,93 @@ mod tests {
         assert_eq!(err.code, "UPDATE_SOURCE_UNREACHABLE");
         assert!(err.message.contains("not a directory"));
         std::fs::remove_file(&file).ok();
+
     }
 
     // —— 更新检查（read_manifest / check_for_update）——
 
-    fn temp_source_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("apilot-checkup-{tag}-{}", std::process::id()));
-        std::fs::remove_dir_all(&dir).ok();
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    /// 临时源目录守卫（RAII）：创建于系统临时目录，作用域结束（含断言
+    /// 失败提前退出与 panic 展开）即 Drop 删除，测试不向系统临时目录残留
+    /// 源目录；固定目录名与 `sweep_lock()` 串行化口径不变。
+    struct TempSourceDir(PathBuf);
+
+    impl TempSourceDir {
+        fn new(tag: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("apilot-checkup-{tag}-{}", std::process::id()));
+            std::fs::remove_dir_all(&dir).ok();
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+    
+    }
+
+    }
+
+    impl std::ops::Deref for TempSourceDir {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.0
+    
+    }
+
+    }
+
+    impl Drop for TempSourceDir {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+    
+    }
+
+    }
+
+    /// 守卫的 Drop：作用域结束（显式 drop 或提前 return——断言失败的退出
+    /// 形态）即删除临时源目录，不残留系统临时目录。
+    #[test]
+    fn temp_source_dir_guard_cleans_up_on_scope_exit_and_early_return() {
+        let dir = TempSourceDir::new("guard-scope");
+        let path = dir.0.clone();
+        assert!(path.exists(), "守卫应创建临时源目录");
+        drop(dir);
+        assert!(!path.exists(), "作用域结束应清理临时源目录");
+
+        let leaked = early_return_path("guard-return");
+        assert!(!leaked.exists(), "提前 return 也应清理临时源目录");
+
+    }
+
+    /// 持守卫后提前返回的路径（断言失败等价的作用域退出形态），返回目录
+    /// 路径供外部断言清理结果。
+    fn early_return_path(tag: &str) -> PathBuf {
+        let dir = TempSourceDir::new(tag);
+        let path = dir.0.clone();
+        if path.exists() {
+            return path;
+    
+    }
+        unreachable!("目录已创建")
+
+    }
+
+    /// panic 展开同样触发守卫 Drop：临时静默 panic 钩子（不向测试输出
+    /// 噪音），断言在钩子恢复后进行。
+    #[test]
+    fn temp_source_dir_guard_cleans_up_on_panic_unwind() {
+        let previous_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let leaked = {
+            let mut leaked = None;
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let dir = TempSourceDir::new("guard-panic");
+                leaked = Some(dir.0.clone());
+                panic!("模拟断言失败提前退出");
+            }));
+            assert!(result.is_err(), "闭包应以 panic 收场");
+            std::panic::set_hook(previous_hook);
+            leaked.expect("panic 前应记录目录路径")
+        };
+        assert!(!leaked.exists(), "panic 展开后守卫 Drop 应清理临时源目录");
+
     }
 
     fn write_manifest(dir: &Path, version: &str, notes: &str) {
@@ -1483,6 +1665,7 @@ mod tests {
             .to_string(),
         )
         .unwrap();
+
     }
 
     #[test]
@@ -1510,6 +1693,7 @@ mod tests {
         // 任一侧非法 → None（调用方各自按非法处理，不猜排序）
         assert_eq!(compare_semver("x.y", "0.0.1"), None);
         assert_eq!(compare_semver("0.1", "0.1.0"), None);
+
     }
 
     #[test]
@@ -1540,7 +1724,9 @@ mod tests {
         ];
         for (err, expected) in cases {
             assert_eq!(&manifest_status(err), expected);
-        }
+    
+    }
+
     }
 
     #[test]
@@ -1553,6 +1739,7 @@ mod tests {
             manifest_download_error(ManifestError::Invalid("bad".into())).code,
             "UPDATE_MANIFEST_INVALID"
         );
+
     }
 
     #[tokio::test]
@@ -1569,11 +1756,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status, "not_configured");
+
     }
 
     #[tokio::test]
     async fn check_reports_direction_aware_statuses() {
-        let dir = temp_source_dir("newer");
+        let dir = TempSourceDir::new("newer");
         // 用绝对版本值（不随构建版本漂移）：999.0.0 必新、0.0.1 必旧
         write_manifest(&dir, "999.0.0", "修复若干问题");
         let r = check_for_update(Some(
@@ -1615,12 +1803,11 @@ mod tests {
         assert_eq!(r.latest_version.as_deref(), Some("0.0.1"));
         assert_eq!(r.notes.as_deref(), Some("回滚说明"));
 
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
     async fn check_reports_unreachable_and_invalid_manifest() {
-        let dir = temp_source_dir("bad");
+        let dir = TempSourceDir::new("bad");
         // 清单缺失 → unreachable
         let r = check_for_update(Some(
             &serde_json::json!({"type": "local", "path": dir.to_str()}),
@@ -1689,7 +1876,6 @@ mod tests {
         .unwrap();
         assert_eq!(r.status, "invalid_manifest");
 
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // —— 下载 + 校验（真签名正路径由实机验证覆盖，单测负路径）——
@@ -1701,6 +1887,7 @@ mod tests {
         update_source: Option<&serde_json::Value>,
     ) -> Result<StagedUpdateInfo, AppError> {
         download_update(update_source, None, &CancellationToken::new()).await
+
     }
 
     /// 负路径测试的无进度无取消云端直调形态。
@@ -1717,12 +1904,13 @@ mod tests {
             &CancellationToken::new(),
         )
         .await
+
     }
 
     /// 造一个完整更新源：包文件 + 清单（size/sha256 按包文件真实值，
-    /// signature/sha256 可注入篡改）
-    fn stage_source(tag: &str, patch: impl FnOnce(&mut serde_json::Value)) -> PathBuf {
-        let dir = temp_source_dir(tag);
+    /// signature/sha256 可注入篡改）；返回守卫，随作用域清理源目录
+    fn stage_source(tag: &str, patch: impl FnOnce(&mut serde_json::Value)) -> TempSourceDir {
+        let dir = TempSourceDir::new(tag);
         let pkg = dir.join("APilot_9.9.9_x64-setup.exe");
         std::fs::write(&pkg, b"fake-installer-binary-content").unwrap();
         let size = std::fs::metadata(&pkg).unwrap().len();
@@ -1739,6 +1927,7 @@ mod tests {
         patch(&mut manifest);
         std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
         dir
+
     }
 
     #[tokio::test]
@@ -1750,6 +1939,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_SOURCE_NOT_CONFIGURED");
+
     }
 
     #[tokio::test]
@@ -1767,7 +1957,6 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.code, "UPDATE_CHECKSUM_MISMATCH");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
@@ -1781,7 +1970,6 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.code, "UPDATE_CHECKSUM_MISMATCH");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
@@ -1796,9 +1984,7 @@ mod tests {
         ))
         .await
         .unwrap_err();
-        eprintln!("download err code={} message={}", err.code, err.message);
         assert_eq!(err.code, "UPDATE_SIGNATURE_INVALID");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
@@ -1823,10 +2009,8 @@ mod tests {
         ))
         .await
         .unwrap_err();
-        eprintln!("download err code={} message={}", err.code, err.message);
         assert_eq!(err.code, "UPDATE_SIGNATURE_INVALID");
         assert!(err.message.contains("signature verification failed"));
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     // —— 就绪包扫描 ——
@@ -1847,6 +2031,7 @@ mod tests {
         assert_eq!(parse_staged_version("APilot-update-0.1"), None); // 段数不足
         assert_eq!(parse_staged_version("APilot-update-0.1.4"), None); // 缺后缀
         assert_eq!(parse_staged_version("unrelated.txt"), None); // 命名空间外
+
     }
 
     #[test]
@@ -1864,7 +2049,8 @@ mod tests {
         ] {
             let err = StagedUpdate::from_version(bad).unwrap_err();
             assert_eq!(err.code, "INVALID_ARGUMENT", "version {bad:?} 应被拒绝");
-        }
+    
+    }
         // 合法版本（含首尾空白裁剪）构造成功，路径固定落在临时目录命名空间内
         let staged = StagedUpdate::from_version(" 0.1.4 ").unwrap();
         assert_eq!(staged.version(), "0.1.4");
@@ -1887,6 +2073,7 @@ mod tests {
             parse_staged_version("APilot-update-0.2.0-rc.1.exe").as_deref(),
             Some("0.2.0-rc.1")
         );
+
     }
 
     #[test]
@@ -1896,23 +2083,30 @@ mod tests {
         let _guard = sweep_lock()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // 临时目录内匹配命名的文件可构造
+        // 临时目录内匹配命名的文件可构造。观察值先取、随即删文件、最后才
+        // 断言：断言失败不留残留（临时目录根下的就绪包会干扰后续运行的
+        // 扫场用例）
         let inside = std::env::temp_dir().join("APilot-update-6.6.6.exe");
         std::fs::write(&inside, b"pkg").unwrap();
-        let staged = StagedUpdate::from_entry(&inside).expect("临时目录内文件应可构造");
-        assert_eq!(staged.version(), "6.6.6");
+        let inside_version =
+            StagedUpdate::from_entry(&inside).map(|staged| staged.version().to_owned());
         std::fs::remove_file(&inside).ok();
 
-        // 同名文件位于子目录（父目录非临时目录）不构造
-        let nested_dir = std::env::temp_dir().join(format!("apilot-nested-{}", std::process::id()));
-        std::fs::create_dir_all(&nested_dir).unwrap();
+        // 同名文件位于子目录（父目录非临时目录）不构造；子目录由守卫随
+        // 作用域删除
+        let nested_dir = TempSourceDir::new("nested-namespace");
         let nested = nested_dir.join("APilot-update-6.6.6.exe");
         std::fs::write(&nested, b"pkg").unwrap();
-        assert!(
-            StagedUpdate::from_entry(&nested).is_none(),
-            "子目录内文件不应被识别"
+        let nested_version =
+            StagedUpdate::from_entry(&nested).map(|staged| staged.version().to_owned());
+
+        assert_eq!(
+            inside_version.as_deref(),
+            Some("6.6.6"),
+            "临时目录内文件应可构造"
         );
-        std::fs::remove_dir_all(&nested_dir).ok();
+        assert_eq!(nested_version, None, "子目录内文件不应被识别");
+
     }
 
     #[test]
@@ -1936,12 +2130,14 @@ mod tests {
             ".part 残留不得被分类为就绪包"
         );
         assert!(!part.exists(), ".part 残留应被顺手清理");
+
     }
 
     /// sweep 用例互斥锁（共享系统临时目录的测试串行化）
     fn sweep_lock() -> &'static std::sync::Mutex<()> {
         static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
         LOCK.get_or_init(std::sync::Mutex::default)
+
     }
 
     #[test]
@@ -1985,6 +2181,7 @@ mod tests {
         std::fs::remove_file(&ready).ok();
         std::fs::remove_file(&ready_rc).ok();
         std::fs::remove_file(&finished).ok();
+
     }
 
     #[test]
@@ -1997,9 +2194,11 @@ mod tests {
         ] {
             let err = discard_staged_update(bad).unwrap_err();
             assert_eq!(err.code, "INVALID_ARGUMENT");
-        }
+    
+    }
         // 命名空间内不存在的文件幂等成功
         discard_staged_update("8.8.8").unwrap();
+
     }
 
     #[test]
@@ -2013,12 +2212,14 @@ mod tests {
         std::fs::write(&file, b"pkg").unwrap();
         discard_staged_update("7.7.7").unwrap();
         assert!(!file.exists());
+
     }
 
     #[test]
     fn built_in_pubkey_decode() {
         let pk = minisign_verify::PublicKey::decode(UPDATE_PUBKEY);
         assert!(pk.is_ok(), "pubkey decode failed: {:?}", pk.err());
+
     }
 
     #[test]
@@ -2030,6 +2231,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_INSTALL_FAILED");
         assert!(err.message.contains("missing"));
+
     }
 
     #[test]
@@ -2063,6 +2265,7 @@ mod tests {
         assert!(!staged_file.exists());
         assert!(!staged.attempt_marker_path().exists());
         assert!(!staged.failure_marker_path().exists());
+
     }
 
     #[test]
@@ -2096,6 +2299,7 @@ mod tests {
 
         // 清理现场
         staged.discard().ok();
+
     }
 
     #[test]
@@ -2118,6 +2322,7 @@ mod tests {
         assert!(!staged.attempt_marker_path().exists(), "标记已清");
 
         staged.discard().ok();
+
     }
 
     #[test]
@@ -2137,6 +2342,7 @@ mod tests {
         assert!(!staged.failure_marker_path().exists());
 
         staged.discard().ok();
+
     }
 
     // —— 云端源（mock HTTP 服务器，不依赖公网）——
@@ -2149,6 +2355,7 @@ mod tests {
     struct MockRequest {
         path: String,
         user_agent: String,
+
     }
 
     /// 路由行为：
@@ -2172,6 +2379,7 @@ mod tests {
             chunks: Vec<Vec<u8>>,
             interval_ms: u64,
         },
+
     }
 
     /// 最小 HTTP 应答帧（Content-Length 明示 + Connection: close，一请求一连接）
@@ -2190,17 +2398,20 @@ mod tests {
         .into_bytes();
         resp.extend_from_slice(body);
         resp
+
     }
 
     struct CloudMock {
         base: String,
         requests: Arc<Mutex<Vec<MockRequest>>>,
+
     }
 
     impl CloudMock {
         fn request_count(&self) -> usize {
             self.requests.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
-        }
+    
+    }
 
         fn request_paths(&self) -> Vec<String> {
             self.requests
@@ -2209,7 +2420,8 @@ mod tests {
                 .iter()
                 .map(|r| r.path.clone())
                 .collect()
-        }
+    
+    }
 
         fn last_user_agent(&self) -> Option<String> {
             self.requests
@@ -2217,7 +2429,9 @@ mod tests {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .last()
                 .map(|r| r.user_agent.clone())
-        }
+    
+    }
+
     }
 
     /// mock 更新源服务器（测试专用，不依赖公网）：按路径路由，每连接处理
@@ -2253,11 +2467,15 @@ mod tests {
                                 buf.extend_from_slice(&tmp[..n]);
                                 if buf.windows(4).any(|w| w == b"\r\n\r\n") {
                                     break;
-                                }
-                            }
+                            
+    }
+                        
+    }
                             Err(_) => break,
-                        }
-                    }
+                    
+    }
+                
+    }
                     let head = String::from_utf8_lossy(&buf);
                     let request_line = head.lines().next().unwrap_or("");
                     let path = request_line
@@ -2296,7 +2514,8 @@ mod tests {
                                 item.clone()
                             };
                             let _ = socket.write_all(&http_response(status, &body)).await;
-                        }
+                    
+    }
                         MockBehavior::StallAfterHeaders {
                             status,
                             content_length,
@@ -2309,11 +2528,13 @@ mod tests {
                             let _ = socket.write_all(prefix).await;
                             // body 停滞：挂住连接，等客户端读超时断开
                             tokio::time::sleep(Duration::from_secs(3600)).await;
-                        }
+                    
+    }
                         MockBehavior::Hang => {
                             // 静默：不回包不关连接，客户端只能等总超时
                             tokio::time::sleep(Duration::from_secs(3600)).await;
-                        }
+                    
+    }
                         MockBehavior::SlowChunks {
                             status,
                             chunks,
@@ -2326,22 +2547,30 @@ mod tests {
                             );
                             if socket.write_all(head.as_bytes()).await.is_err() {
                                 return;
-                            }
+                        
+    }
                             for chunk in chunks {
                                 if socket.write_all(&chunk).await.is_err() {
                                     return;
-                                }
+                            
+    }
                                 tokio::time::sleep(Duration::from_millis(*interval_ms)).await;
-                            }
-                        }
-                    }
+                        
+    }
+                    
+    }
+                
+    }
                 });
-            }
+        
+    }
         });
         CloudMock {
             base: format!("http://{addr}"),
             requests,
-        }
+    
+    }
+
     }
 
     /// 测试小值 policy：本地回环毫秒级响应，超时 / 退避注小值让重试全链
@@ -2353,16 +2582,20 @@ mod tests {
             download_read_timeout: Duration::from_millis(500),
             extra_attempts: 2,
             base_delay: Duration::from_millis(10),
-        }
+    
+    }
+
     }
 
     fn seq_response(status: u16, body: &[u8]) -> (u16, Vec<u8>) {
         (status, body.to_vec())
+
     }
 
     /// cloud 配置 JSON（新 kind 形态）
     fn cloud_config(base_url: &str, mirror_prefix: &str) -> serde_json::Value {
         serde_json::json!({"kind": "cloud", "baseUrl": base_url, "mirrorPrefix": mirror_prefix})
+
     }
 
     /// 构造 manifest.json 字节（size/sha256 按包内容真值；tag 可选注入两态；
@@ -2377,8 +2610,10 @@ mod tests {
         });
         if let Some(tag) = tag {
             m["tag"] = serde_json::json!(tag);
-        }
+    
+    }
         m.to_string().into_bytes()
+
     }
 
     /// 结构合法但密钥伪造的 minisign 签名（base64 一层包装前的原文形态）
@@ -2391,6 +2626,7 @@ mod tests {
             base64::engine::general_purpose::STANDARD.encode(&bin),
             base64::engine::general_purpose::STANDARD.encode([0u8; 64]),
         )
+
     }
 
     #[test]
@@ -2464,6 +2700,7 @@ mod tests {
             parse_update_source(Some(&serde_json::json!({"kind": "smb", "path": "x"}))),
             None
         );
+
     }
 
     #[test]
@@ -2477,6 +2714,7 @@ mod tests {
             current_platform_key(),
             platform_key_for(std::env::consts::ARCH)
         );
+
     }
 
     #[test]
@@ -2523,12 +2761,13 @@ mod tests {
             ),
             "https://github.com/amadeus19/apilot/releases/download/v12.34.56/APilot_12.34.56_x64-setup.exe"
         );
+
     }
 
     #[tokio::test]
     async fn check_kind_folder_behaves_like_legacy_local() {
         // kind:"folder" 与旧 type:"local" 同链路同结果（配置兼容回归）
-        let dir = temp_source_dir("kindfolder");
+        let dir = TempSourceDir::new("kindfolder");
         write_manifest(&dir, "999.0.0", "n");
         for cfg in [
             serde_json::json!({"kind": "folder", "path": dir.to_str()}),
@@ -2538,7 +2777,6 @@ mod tests {
             assert_eq!(r.status, "newer_available");
             assert_eq!(r.latest_version.as_deref(), Some("999.0.0"));
         }
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
@@ -2561,6 +2799,7 @@ mod tests {
         assert_eq!(r.latest_version.as_deref(), Some("12.34.56"));
         assert_eq!(r.tag.as_deref(), Some("v12.34.56"), "检查结果带出清单 tag");
         assert_eq!(mock.request_count(), 1);
+
     }
 
     #[tokio::test]
@@ -2577,6 +2816,7 @@ mod tests {
             .unwrap();
         assert_eq!(r.status, "newer_available");
         assert_eq!(r.tag, None, "旧清单无 tag，结果按 None 反映兼容形态");
+
     }
 
     #[tokio::test]
@@ -2597,6 +2837,7 @@ mod tests {
             "超限细节应携带：{:?}",
             r.notes
         );
+
     }
 
     #[tokio::test]
@@ -2616,6 +2857,7 @@ mod tests {
             r.notes
         );
         assert_eq!(mock.request_count(), 1, "404 是终态，不得重试");
+
     }
 
     #[tokio::test]
@@ -2633,6 +2875,7 @@ mod tests {
         let r = check_cloud_source(&mock.base, "", &policy).await.unwrap();
         assert_eq!(r.status, "newer_available");
         assert_eq!(mock.request_count(), 2, "503 后退避重试一次成功");
+
     }
 
     #[tokio::test]
@@ -2653,6 +2896,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_SOURCE_RETRIES_EXHAUSTED");
         assert_eq!(mock.request_count(), 6, "下载阶段独立重试一轮");
+
     }
 
     #[tokio::test]
@@ -2676,6 +2920,7 @@ mod tests {
             "超时应由请求层承担，实际耗时 {:?}",
             started.elapsed()
         );
+
     }
 
     #[tokio::test]
@@ -2703,6 +2948,7 @@ mod tests {
             Some(cloud_user_agent().as_str()),
             "UA = Apilot/<版本> (+官方仓库地址)"
         );
+
     }
 
     #[tokio::test]
@@ -2751,6 +2997,7 @@ mod tests {
         assert!(!std::env::temp_dir()
             .join(StagedUpdate::part_file_name("12.34.56"))
             .exists());
+
     }
 
     #[tokio::test]
@@ -2780,6 +3027,7 @@ mod tests {
             "/releases/latest/download/legacy.exe",
             "无 tag 清单的资产按 latest 直链寻址"
         );
+
     }
 
     #[tokio::test]
@@ -2803,6 +3051,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_SOURCE_NOT_FOUND", "资产不存在 = 404 终态");
         assert_eq!(mock.request_count(), 2, "资产 404 不重试（清单 1 + 资产 1）");
+
     }
 
     #[tokio::test]
@@ -2834,6 +3083,7 @@ mod tests {
             .filter(|p| p.ends_with("/pkg.exe"))
             .count();
         assert_eq!(asset_hits, 3, "资产请求独立重试一轮（1 + 2）");
+
     }
 
     #[tokio::test]
@@ -2868,6 +3118,7 @@ mod tests {
         // 中断不落盘（校验未过）
         let staged = StagedUpdate::from_version("12.34.56").unwrap();
         assert!(!staged.path.exists());
+
     }
 
     #[tokio::test]
@@ -2888,6 +3139,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, "UPDATE_CHECKSUM_MISMATCH");
+
     }
 
     // —— 下载进度事件与取消（捕获型 sink，通道 update://download-progress）——
@@ -2897,6 +3149,7 @@ mod tests {
     #[derive(Clone, Default)]
     struct ProgressCapture {
         events: Arc<Mutex<Vec<(String, String, u64, u64, Instant)>>>,
+
     }
 
     impl ProgressCapture {
@@ -2915,7 +3168,8 @@ mod tests {
                         Instant::now(),
                     ));
             })
-        }
+    
+    }
 
         /// 全部事件快照。
         fn snapshot(&self) -> Vec<(String, String, u64, u64, Instant)> {
@@ -2923,7 +3177,8 @@ mod tests {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone()
-        }
+    
+    }
 
         /// 进度事件 (stage, received, total, 时刻)，按通道过滤。
         fn progress(&self) -> Vec<(String, u64, u64, Instant)> {
@@ -2932,7 +3187,9 @@ mod tests {
                 .filter(|(name, ..)| name == "update://download-progress")
                 .map(|(_, stage, received, total, at)| (stage, received, total, at))
                 .collect()
-        }
+    
+    }
+
     }
 
     /// 轮询等待捕获到指定 stage 的进度事件（取消测试的对齐点；超时 panic）。
@@ -2941,10 +3198,13 @@ mod tests {
         loop {
             if capture.progress().iter().any(|(s, ..)| s == stage) {
                 return;
-            }
+        
+    }
             assert!(Instant::now() < deadline, "等待 {stage} 进度事件超时");
             tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+    
+    }
+
     }
 
     /// 慢速分片 mock 的资产路由（128 字节切 8 片，逐片间隔 60ms ≈ 480ms）。
@@ -2969,6 +3229,7 @@ mod tests {
             ),
         ])
         .await
+
     }
 
     #[tokio::test]
@@ -3030,7 +3291,8 @@ mod tests {
         for (_, received, total, _) in &downloading {
             assert_eq!(*total as usize, content.len());
             assert!(received <= total, "received 不得超过 total：{progress:?}");
-        }
+    
+    }
         let last = downloading.last().unwrap();
         assert_eq!(last.1 as usize, content.len(), "收尾一发 received == total");
         // Verifying 一次：received == total，位于全部 Downloading 之后
@@ -3062,6 +3324,7 @@ mod tests {
             last_downloading < verifying_idx,
             "verifying 在收尾 downloading 之后"
         );
+
     }
 
     #[tokio::test]
@@ -3105,19 +3368,22 @@ mod tests {
             let (_, received, _, at) = &pair[1];
             if *received == 128 {
                 continue;
-            }
+        
+    }
             let gap = at.duration_since(pair[0].3);
             assert!(
                 gap >= Duration::from_millis(95),
                 "相邻发射间隔 {gap:?} 应 >= 100ms：{downloading:?}"
             );
-        }
+    
+    }
         let (_, last_received, last_total, _) = downloading.last().unwrap();
         assert_eq!(
             (*last_received, *last_total),
             (128, 128),
             "收尾一发 received == total"
         );
+
     }
 
     #[tokio::test]
@@ -3152,6 +3418,7 @@ mod tests {
             "取消后不应发出 verifying：{:?}",
             capture.progress()
         );
+
     }
 
     #[tokio::test]
@@ -3174,7 +3441,6 @@ mod tests {
             vec![("verifying".to_owned(), size, size, capture.progress()[0].3)],
             "folder 只发一次 verifying，received == total == 清单 size"
         );
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
@@ -3199,7 +3465,6 @@ mod tests {
         assert_eq!(err.code, "CANCELLED");
         let staged = StagedUpdate::from_version("9.9.9").unwrap();
         assert!(!staged.path.exists(), "取消不得留下暂存包");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]
@@ -3233,12 +3498,14 @@ mod tests {
         while registry.is_running("update:download") {
             assert!(Instant::now() < deadline, "任务未按时退出");
             tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+    
+    }
         registry.remove("update:download");
         registry
             .spawn("update:download", |_token| async {})
             .unwrap();
         registry.cancel("update:download");
+
     }
 
     #[tokio::test]
@@ -3260,5 +3527,6 @@ mod tests {
         let result = rx.await.unwrap().unwrap_err();
         assert_eq!(result.code, "CANCELLED");
         assert_eq!(registry.active_count(), 0, "退出排空后登记表清空");
+
     }
 }

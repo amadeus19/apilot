@@ -10,7 +10,11 @@ import { registerExitFlusher } from '@/services/exit-flush'
  * - 关 Tab / 切 Tab（组件卸载 → dispose）＝立即写出剩余值；
  * - 应用退出（退出收尾注册表 → flushNow）＝立即写出并等待完成；
  * - 在途写未完成时到达的新值排队补写，保证最终值落库（最后一次写恒为最新值）；
- * - 单次写失败只上报不重试（下一条编辑或下次 flush 自然重写整包）。
+ * - 单次写失败只上报不重试（下一条编辑或下次 flush 自然重写整包）；
+ * - 严格落盘（flushStrictly）＝与 flushNow 同一等待通道，等待结束后最近一次
+ *   整包写失败即带原始错误 reject（失败粘性：保留到其后某次整包写成功才
+ *   复位）——错误只在写路径上报一次，严格入口不重复上报；供需要感知写
+ *   失败的落盘前置通道开启（同步应用前中止，防止内存草稿覆盖落库结果）。
  *
  * 资源四问：拥有者＝挂载的编辑组件；创建＝组件挂载；释放＝卸载 dispose
  * （清定时器 + 剩余值落库，写闭包独立于组件生命周期）；泄漏防护＝
@@ -36,6 +40,14 @@ export class DebouncedWriter<T> {
   private writing = false
   private pendingWrite: Promise<void> | null = null
   private disposed = false
+  /** 最近一次整包写的失败错误（null＝从未写过，或其后已有成功的整包写）：
+   *  失败置位、保留到下一次整包写成功才复位（整包写语义下后一次成功覆盖
+   *  前一次失败），严格落盘据此感知「其后没有成功的整包写」 */
+  private lastWriteError: unknown = null
+  /** 最近一次失败的整包载荷（单槽，与 lastWriteError 同步生命周期）：失败
+   *  置位、下一次整包写成功即清空释放引用；严格落盘在无待写值时以它重写
+   *  一次，瞬态失败（如 DB_BUSY）后用户不必恰好再编辑一次才有写入 */
+  private lastFailedPayload: T | null = null
 
   constructor(options: DebouncedWriterOptions<T>) {
     this.options = options
@@ -71,7 +83,26 @@ export class DebouncedWriter<T> {
       return current.then(() => this.flushNow())
     }
     if (this.latest === null) return Promise.resolve()
-    return this.doWrite()
+    const payload = this.latest
+    this.latest = null
+    return this.doWrite(payload)
+  }
+
+  /**
+   * 严格落盘（同步应用前的落盘前置通道）：与 flushNow 同一等待通道（清防抖
+   * 定时器、等在途写、补写剩余值）。等待结束后若最近一次整包写失败：有待写
+   * 值时最新值已被 flushNow 写出（整包写覆盖失败包），无待写值时以失败载荷
+   * 重写一次（瞬态失败的重试出路，在途写失败被等到时同理）；重试仍失败则带
+   * 原始错误 reject——失败粘性（无未写值时也感知上一次写失败）。严格入口
+   * 及其重试不触发 onError（中止呈现已带原因，不重复弹错）；容错版 flushNow
+   * （卸载收尾、退出收尾缺省通道）不受影响：对写失败照常兑现、不自动重试。
+   */
+  async flushStrictly(): Promise<void> {
+    await this.flushNow()
+    if (this.lastWriteError !== null && this.latest === null && this.lastFailedPayload !== null) {
+      await this.doWrite(this.lastFailedPayload, false)
+    }
+    if (this.lastWriteError !== null) throw this.lastWriteError
   }
 
   /** 是否有未落库的编辑（诊断与测试观察用） */
@@ -91,22 +122,37 @@ export class DebouncedWriter<T> {
     if (this.writing) {
       // 在途写完成后补写剩余值；写闭包独立存活，卸载不等待
       void (this.pendingWrite ?? Promise.resolve()).then(() => {
-        if (this.latest !== null) void this.doWrite()
+        if (this.latest !== null) {
+          const payload = this.latest
+          this.latest = null
+          void this.doWrite(payload)
+        }
       })
       return
     }
-    void this.doWrite()
-  }
-
-  /** 取快照发起一次整包写；失败上报后丢弃（不重试，等下一次编辑或 flush） */
-  private doWrite(): Promise<void> {
     const payload = this.latest
     this.latest = null
+    void this.doWrite(payload)
+  }
+
+  /** 以给定载荷发起一次整包写；失败上报后丢弃（不重试，等下一次编辑或
+   *  flush）。失败标志随写落定刷新：成功复位失败错误与失败载荷（释放引用）、
+   *  失败置位。reportError=false 时失败不经 onError 上报（严格入口的重试
+   *  专用——中止呈现已带原因，不重复弹错） */
+  private doWrite(payload: T, reportError = true): Promise<void> {
     this.writing = true
-    const write = Promise.resolve(this.options.write(payload!))
-      .catch((error: unknown) => {
-        this.options.onError(error)
-      })
+    const write = Promise.resolve(this.options.write(payload))
+      .then(
+        () => {
+          this.lastWriteError = null
+          this.lastFailedPayload = null
+        },
+        (error: unknown) => {
+          this.lastWriteError = error
+          this.lastFailedPayload = payload
+          if (reportError) this.options.onError(error)
+        },
+      )
       .finally(() => {
         this.writing = false
         this.pendingWrite = null
@@ -122,6 +168,10 @@ export interface UseDebouncedWriterOptions<T> {
   write: (payload: T) => Promise<void>
   onError: (error: unknown) => void
   debounceMs?: number
+  /** 退出收尾注册严格版落盘（写失败 reject）：需要感知写失败的落盘前置
+   *  通道开启（同步应用前的接口草稿 flush）；缺省关闭——退出收尾走容错版
+   *  flushNow，其余使用方行为不变（reject 由退出收尾的逐项容错兜住） */
+  strictFlushOnExit?: boolean
 }
 
 /**
@@ -130,7 +180,8 @@ export interface UseDebouncedWriterOptions<T> {
  * dispose 是终态（清定时器 + 剩余值落库，实例不可复用），故 effect 重挂
  * （StrictMode 的挂载-清理-重挂模拟）必须新建实例，否则同一 ref 上的
  * 已 dispose 实例会让后续编辑静默丢弃。write / onError 闭包经 ref 透传，
- * 重渲染不重置防抖状态。
+ * 重渲染不重置防抖状态。strictFlushOnExit 开启时退出收尾注册严格版落盘
+ * （写失败 reject，供同步应用前置 flush 感知），缺省注册容错版 flushNow。
  */
 export function useDebouncedWriter<T>(options: UseDebouncedWriterOptions<T>): {
   schedule: (payload: T) => void
@@ -144,7 +195,7 @@ export function useDebouncedWriter<T>(options: UseDebouncedWriterOptions<T>): {
   })
 
   const writerRef = React.useRef<DebouncedWriter<T> | null>(null)
-  const { flusherId, debounceMs } = options
+  const { flusherId, debounceMs, strictFlushOnExit } = options
 
   React.useEffect(() => {
     const writer = new DebouncedWriter<T>({
@@ -153,13 +204,16 @@ export function useDebouncedWriter<T>(options: UseDebouncedWriterOptions<T>): {
       debounceMs,
     })
     writerRef.current = writer
-    const unregister = registerExitFlusher(flusherId, () => writer.flushNow())
+    const unregister = registerExitFlusher(
+      flusherId,
+      strictFlushOnExit ? () => writer.flushStrictly() : () => writer.flushNow(),
+    )
     return () => {
       unregister()
       writer.dispose()
       if (writerRef.current === writer) writerRef.current = null
     }
-  }, [flusherId, debounceMs])
+  }, [flusherId, debounceMs, strictFlushOnExit])
 
   return React.useMemo(
     () => ({

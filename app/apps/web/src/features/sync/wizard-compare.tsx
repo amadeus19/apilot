@@ -6,10 +6,10 @@
  * 请求体页签＝Schema diff 折叠区（参数与请求体在应用事务内静默对齐，
  * 无裁决面）；新增行＝轻定义卡片、移除行＝用户数据保留卡（均不用 diff）。
  *
- * 拉取失败的服务呈现逐行失败明细（全跳过＝独立失败面、部分跳过＝清单后
- * 失败小节），行级「重试」重走单服务拉取→对比；应用前零落盘副作用（底部
- * 常驻预览承诺条）；应用＝按勾选集逐服务 sync.apply，完成后 store.phase 转
- * done、壳层切完成段。
+ * 拉取失败或用户取消 / 跳过的服务呈现逐行落定明细（全跳过＝独立失败面、
+ * 部分跳过＝清单后失败小节），行级「重试」重走单服务拉取→对比；应用前零
+ * 落盘副作用（底部常驻预览承诺条）；应用＝按勾选集逐服务 sync.apply，完成
+ * 后 store.phase 转 done、壳层切完成段。
  */
 
 import * as React from 'react'
@@ -31,6 +31,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  toast,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -38,7 +39,9 @@ import {
 import { cn } from 'cn'
 
 import { useI18n } from '@/i18n'
-import { reportError } from '@/services/error-center'
+import { localizeIpcError, reportError } from '@/services/error-center'
+import { DraftFlushAbortedError } from '@/services/exit-flush'
+import { toIpcError } from '@/services/ipc'
 import { selectResolvedTheme, useSettingsStore } from '@/stores/settings.store'
 import { useSyncWizardStore, type ServiceRunState } from '@/stores/sync.store'
 import { MethodBadge } from '@/features/api-tree/method-badge'
@@ -106,7 +109,13 @@ export function CompareStep() {
   const okDiffs = Object.entries(runs)
     .filter(([, run]) => run.status === 'ok')
     .flatMap(([, run]) => (run.diff ? [run.diff] : []))
-  const skippedEntries = Object.entries(runs).filter(([, run]) => run.status === 'skipped')
+  // 跳过小节（与无变化混合终态的失败清单）的行集：落定的跳过行＋行级重试
+  // 在途的行。确认面进入后新发起的拉取只可能来自行级重试——重试中的行
+  // 留在原位呈现进行态（不从清单消失再出现），落定后随 runs 收敛：成功
+  // 转清单或无变化计数，失败 / 取消 / 跳过仍在小节
+  const skippedEntries = Object.entries(runs).filter(
+    ([, run]) => run.status === 'skipped' || run.status === 'fetching' || run.status === 'diffing',
+  )
   const skippedCount = skippedEntries.length
 
   const addedRows = groupDiffsByKind(okDiffs, 'added')
@@ -158,7 +167,18 @@ export function CompareStep() {
         // 应用已落库：树面（徽标）全量失效重取（完成段呈现归壳层）
         void queryClient.invalidateQueries()
       })
-      .catch((err) => reportError(err))
+      .catch((err) => {
+        // 应用中止（草稿落盘失败）：标题走字典文案，原始写错误经本地化随
+        // 描述呈现；其余错误照常走统一错误出口
+        if (err instanceof DraftFlushAbortedError) {
+          const cause = err.cause
+          toast.error(t('sync.wizard.draftFlushAborted'), {
+            description: cause === undefined ? undefined : localizeIpcError(toIpcError(cause)),
+          })
+          return
+        }
+        reportError(err)
+      })
   }
 
   // 全部跳过（拉取 / 对比失败）：不是「无变化」——呈现逐服务失败原因＋
@@ -442,9 +462,11 @@ function EndpointRow({
   )
 }
 
-/** 拉取失败行（全跳过面与部分跳过小节共用）：失败原因＋行级重试；重试中
- *  呈现进行态、按钮禁用保留占位（不隐藏——防行尾宽度跳动；重试完成面随
- *  runs 即时收敛） */
+/** 拉取失败与用户取消 / 跳过行（全跳过面与部分跳过小节共用，含行级重试
+ *  在途的行）：失败行呈现失败原因（红），取消与用户跳过行按运行段口径呈
+ *  中性灰（「已取消」/「已跳过」）；行级重试保留，重试中呈现进行态、
+ *  按钮禁用保留占位（不隐藏——防行尾宽度跳动；重试完成面随 runs 即时
+ *  收敛） */
 function SkippedRow({
   serviceId,
   name,
@@ -458,6 +480,9 @@ function SkippedRow({
 }) {
   const { t } = useI18n()
   const retrying = run.status === 'fetching' || run.status === 'diffing'
+  // 用户主动落定（取消 / 跳过）与失败行同属 skipped 状态：按运行段口径呈
+  // 中性灰，失败行维持红色
+  const byUser = run.status === 'skipped' ? run.skipSource : undefined
   return (
     <li
       className="flex items-center gap-2 border-b border-border/40 px-1 py-2 text-xs last:border-b-0"
@@ -467,13 +492,24 @@ function SkippedRow({
       {retrying ? (
         <Loader2Icon className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
       ) : (
-        <XCircleIcon className="size-3.5 shrink-0 text-destructive" />
+        <XCircleIcon
+          className={cn('size-3.5 shrink-0', byUser ? 'text-muted-foreground' : 'text-destructive')}
+        />
       )}
       <span className="shrink-0 font-medium">{name}</span>
-      <span className="min-w-0 flex-1 truncate text-destructive">
+      <span
+        className={cn(
+          'min-w-0 flex-1 truncate',
+          byUser ? 'text-muted-foreground' : 'text-destructive',
+        )}
+      >
         {retrying
           ? t('sync.wizard.runFetching')
-          : (run.errorMessage ?? t('sync.wizard.runSkipped'))}
+          : byUser === 'cancelled'
+            ? t('sync.wizard.runCancelled')
+            : byUser === 'skipped'
+              ? t('sync.wizard.runSkipped')
+              : (run.errorMessage ?? t('sync.wizard.runSkipped'))}
       </span>
       <Button
         variant="ghost"

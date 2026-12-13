@@ -1201,15 +1201,15 @@ mod tests {
             NodeOutcome::Passed { output, .. } => {
                 let summary = output.expect("对象产物摘要应存在");
                 assert!(
-                    summary.contains(r#"data = {"exp":9,"token":"t-1"}"#),
-                    "对象产物序列化为 JSON 文本: {summary}"
+                    summary.contains(r#"data = {"token":"t-1","exp":9}"#),
+                    "对象产物序列化为 JSON 文本，保持上游响应的原始键序: {summary}"
                 );
             }
             other => panic!("应通过，实际: {other:?}"),
         }
         assert_eq!(
             bucket_value(&shared_ctx, "extract", "data"),
-            Some(r#"{"exp":9,"token":"t-1"}"#.to_owned())
+            Some(r#"{"token":"t-1","exp":9}"#.to_owned())
         );
 
         // 响应头源：头名不在敏感名单，明文注入

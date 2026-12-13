@@ -4,6 +4,7 @@
 pub mod backup;
 pub mod category;
 pub mod cli;
+pub mod definition_reorder;
 pub mod devtools;
 pub mod endpoint;
 pub mod exit_gate;

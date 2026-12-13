@@ -23,6 +23,12 @@ vi.mock('@/features/sync/sync-api', () => ({
   },
 }))
 
+// 严格 flush 桩（applyAll 的落盘前置通道）：默认立即兑现，专项用例再覆盖
+const flushEndpointDraftForApply = vi.fn()
+vi.mock('@/services/exit-flush', () => ({
+  flushEndpointDraftForApply: (...args: unknown[]) => flushEndpointDraftForApply(...args),
+}))
+
 function diffOf(serviceId: string, added: number, changed: number, removed: number): DiffOutcome {
   return {
     serviceId,
@@ -40,6 +46,8 @@ const SERVICES: SyncServiceMeta[] = [
 function reset() {
   useSyncWizardStore.getState().closeWizard()
   vi.clearAllMocks()
+  flushEndpointDraftForApply.mockResolvedValue(undefined)
+  useSyncWizardStore.setState({ applyEpochs: {} })
 }
 
 describe('同步向导状态机', () => {
@@ -403,6 +411,101 @@ describe('同步向导状态机', () => {
     const summary = await useSyncWizardStore.getState().applyAll({ s1: ['GET /users'] })
     expect(syncApply).toHaveBeenCalledTimes(1)
     expect(summary.unchanged).toBe(0)
+  })
+
+  it('applyAll：首个服务落库前先严格 flush 草稿写通道', async () => {
+    const order: string[] = []
+    let resolveFlush: () => void = () => {}
+    flushEndpointDraftForApply.mockImplementation(async () => {
+      order.push('flush-started')
+      await new Promise<void>((resolve) => {
+        resolveFlush = resolve
+      })
+      order.push('flush-done')
+    })
+    syncApply.mockImplementation(async () => {
+      order.push('apply')
+      return { added: 0, changed: 0, removed: 0, unchanged: 0, removedKeys: [] }
+    })
+    useSyncWizardStore.setState({
+      phase: 'compare',
+      runs: { s1: { status: 'ok', diff: diffOf('s1', 0, 0, 0) } },
+    })
+
+    const applying = useSyncWizardStore.getState().applyAll({ s1: ['GET /users'] })
+    // flush 挂起期间不发起任何服务落库
+    expect(flushEndpointDraftForApply).toHaveBeenCalledTimes(1)
+    expect(syncApply).not.toHaveBeenCalled()
+    resolveFlush()
+    await applying
+    expect(order).toEqual(['flush-started', 'flush-done', 'apply'])
+    expect(useSyncWizardStore.getState().phase).toBe('done')
+  })
+
+  it('applyAll：flush 失败即中止应用（syncApply 零调用、applying 复位、错误上抛、留在对比段）', async () => {
+    flushEndpointDraftForApply.mockRejectedValue(new Error('草稿落盘失败，已中止同步应用'))
+    syncApply.mockResolvedValue({
+      added: 0,
+      changed: 0,
+      removed: 0,
+      unchanged: 0,
+      removedKeys: [],
+    })
+    useSyncWizardStore.setState({
+      phase: 'compare',
+      runs: { s1: { status: 'ok', diff: diffOf('s1', 0, 0, 0) } },
+    })
+
+    await expect(useSyncWizardStore.getState().applyAll({ s1: ['GET /users'] })).rejects.toThrow(
+      '草稿落盘失败',
+    )
+    expect(syncApply).not.toHaveBeenCalled()
+    const state = useSyncWizardStore.getState()
+    expect(state.applying).toBe(false)
+    expect(state.phase).toBe('compare')
+  })
+
+  it('applyAll：服务应用成功后递增其应用代次（失败服务不递增，跨向导会话单调保留）', async () => {
+    useSyncWizardStore.setState({ applyEpochs: {} })
+    syncApply.mockImplementation((serviceId: string) => {
+      if (serviceId === 's1') return Promise.reject(new Error('apply failed'))
+      return Promise.resolve({
+        added: 0,
+        changed: 0,
+        removed: 0,
+        unchanged: 0,
+        removedKeys: [],
+      })
+    })
+    useSyncWizardStore.setState({
+      phase: 'compare',
+      runs: {
+        s1: { status: 'ok', diff: diffOf('s1', 0, 0, 0) },
+        s2: { status: 'ok', diff: diffOf('s2', 0, 0, 0) },
+      },
+    })
+
+    // s2 先落定成功（代次递增），s1 失败（异常上抛、代次不动）
+    await expect(
+      useSyncWizardStore.getState().applyAll({ s2: ['GET /b'], s1: ['GET /a'] }),
+    ).rejects.toThrow('apply failed')
+    expect(useSyncWizardStore.getState().applyEpochs).toEqual({ s2: 1 })
+
+    // 代次跨向导会话保留（closeWizard 不重置）：下一轮应用继续单调递增
+    useSyncWizardStore.getState().closeWizard()
+    syncApply.mockResolvedValue({
+      added: 0,
+      changed: 0,
+      removed: 0,
+      unchanged: 0,
+      removedKeys: [],
+    })
+    useSyncWizardStore.setState({
+      phase: 'compare',
+      runs: { s2: { status: 'ok', diff: diffOf('s2', 0, 0, 0) } },
+    })
+    await useSyncWizardStore.getState().applyAll({ s2: ['GET /b'] })
+    expect(useSyncWizardStore.getState().applyEpochs).toEqual({ s2: 2 })
   })
 
   it('retryService：重走拉取→对比，成功转 ok 带 diff', async () => {

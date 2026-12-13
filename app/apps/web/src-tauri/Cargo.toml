@@ -50,7 +50,10 @@ futures-util = "0.3"
 # Output Layer Human 表格的无边框空格对齐：东亚宽字符列宽计算
 unicode-width = "0.2"
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# preserve_order＝JSON 对象保持解析 / 写入序（serde_json::Map 用 IndexMap
+# 承载）：接口文档字段序、同步铺出与写回的请求区 body、CLI --json 载荷
+# 均按文档声明序或写入序呈现，不按字母序重排
+serde_json = { version = "1.0", features = ["preserve_order"] }
 # 手工接口 / 分类 / 工作空间身份 UUID v4（uuid 已是既有传递依赖，显式声明使用）
 uuid = { version = "1", features = ["v4"] }
 thiserror = "2"

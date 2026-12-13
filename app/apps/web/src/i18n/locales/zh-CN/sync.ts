@@ -56,6 +56,8 @@ export const sync = {
     removedUsageCount: '{count} 个工作流引用',
     applyButton: '确认应用 · {count} 项变更',
     applying: '应用中…',
+    // 应用中止（草稿落盘失败的 toast 标题；原因随描述呈现原始错误）
+    draftFlushAborted: '草稿落盘失败，已中止应用',
     noChanges: '所选项与快照一致 · 无变化',
     // 混合终态：成功服务全部无变化、另有拉取失败（失败清单仍可重试）
     noChangesSkippedTitle: '{services} 个服务无变化 · {skipped} 个服务拉取失败',

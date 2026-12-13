@@ -179,3 +179,162 @@ describe('失败语义', () => {
     expect(onError).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('严格落盘（同步应用前置通道）', () => {
+  it('整包写失败后 flushStrictly 重试仍失败：带原始错误 reject', async () => {
+    const cause = new Error('payload too large')
+    const { writer } = makeWriter({ write: () => Promise.reject(cause) })
+    writer.schedule({ value: 'a' })
+    await expect(writer.flushStrictly()).rejects.toBe(cause)
+  })
+
+  it('失败的整包在严格落盘时以同载荷重写一次，成功则兑现', async () => {
+    let calls = 0
+    const { writer, onError } = makeWriter({
+      write: () => {
+        calls += 1
+        // 首写失败（瞬态，如 DB_BUSY），重试成功
+        if (calls === 1) return Promise.reject(new Error('db busy'))
+        return Promise.resolve()
+      },
+    })
+    writer.schedule({ value: 'a' })
+    vi.advanceTimersByTime(500)
+    await vi.waitFor(() => {
+      expect(calls).toBe(1)
+    })
+    await expect(writer.flushStrictly()).resolves.toBeUndefined()
+    // 失败包被原样重写一次（payload 值不丢），不上报第二次
+    expect(calls).toBe(2)
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
+
+  it('在途写失败被严格落盘等到后以失败载荷重写，成功则兑现', async () => {
+    let calls = 0
+    let release: (() => void) | null = null
+    const gate = new Promise<void>((_, reject) => {
+      release = () => reject(new Error('in-flight failed'))
+    })
+    const { writer } = makeWriter({
+      write: () => {
+        calls += 1
+        // 首写挂起后被外部落定为失败；严格入口的等待随后发起的重试直接成功
+        if (calls === 1) return gate
+        return Promise.resolve()
+      },
+    })
+    writer.schedule({ value: 'a' })
+    vi.advanceTimersByTime(500)
+    const strictly = writer.flushStrictly()
+    release!()
+    await expect(strictly).resolves.toBeUndefined()
+    expect(calls).toBe(2)
+  })
+
+  it('重写仍失败：带原始错误 reject 且 onError 不因严格入口被再次调用', async () => {
+    const cause = new Error('still busy')
+    let calls = 0
+    const { writer, onError } = makeWriter({
+      write: () => {
+        calls += 1
+        return Promise.reject(cause)
+      },
+    })
+    writer.schedule({ value: 'a' })
+    vi.advanceTimersByTime(500)
+    await vi.waitFor(() => {
+      expect(calls).toBe(1)
+    })
+    await expect(writer.flushStrictly()).rejects.toBe(cause)
+    // 原始失败 + 严格入口重试各写一次；上报只有用户编辑时那一次
+    expect(calls).toBe(2)
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
+
+  it('重写成功后失败载荷清空：后续严格落盘不再重写旧包', async () => {
+    let calls = 0
+    const { writer } = makeWriter({
+      write: () => {
+        calls += 1
+        if (calls === 1) return Promise.reject(new Error('db busy'))
+        return Promise.resolve()
+      },
+    })
+    writer.schedule({ value: 'a' })
+    vi.advanceTimersByTime(500)
+    await vi.waitFor(() => {
+      expect(calls).toBe(1)
+    })
+    await expect(writer.flushStrictly()).resolves.toBeUndefined()
+    // 严格落盘再次进入：无粘性失败、无失败载荷，不再发起第三次写
+    await expect(writer.flushStrictly()).resolves.toBeUndefined()
+    expect(calls).toBe(2)
+  })
+
+  it('失败后下一次整包写成功则严格落盘兑现（成功包覆盖失败包，不再重试）', async () => {
+    let calls = 0
+    const { writer } = makeWriter({
+      write: () => {
+        calls += 1
+        if (calls === 1) return Promise.reject(new Error('boom'))
+        return Promise.resolve()
+      },
+    })
+    writer.schedule({ value: 'a' })
+    vi.advanceTimersByTime(500)
+    await vi.waitFor(() => {
+      expect(calls).toBe(1)
+    })
+    // 新编辑的整包写成功＝失败包被最新值覆盖
+    writer.schedule({ value: 'b' })
+    vi.advanceTimersByTime(500)
+    await vi.waitFor(() => {
+      expect(calls).toBe(2)
+    })
+    await expect(writer.flushStrictly()).resolves.toBeUndefined()
+    expect(calls).toBe(2)
+  })
+
+  it('无待写值且重写仍失败：严格落盘仍感知粘性失败并带原始错误 reject', async () => {
+    const cause = new Error('boom')
+    let calls = 0
+    const { writer } = makeWriter({
+      write: () => {
+        calls += 1
+        return Promise.reject(cause)
+      },
+    })
+    writer.schedule({ value: 'a' })
+    await writer.flushNow()
+    // 此后无新编辑（无待写值）：严格落盘以失败载荷重写，仍失败即 reject
+    await expect(writer.flushStrictly()).rejects.toBe(cause)
+    expect(calls).toBe(2)
+  })
+
+  it('flushNow 对失败包不做自动重试（容错路径不变）', async () => {
+    let calls = 0
+    const { writer, onError } = makeWriter({
+      write: () => {
+        calls += 1
+        if (calls === 1) return Promise.reject(new Error('boom'))
+        return Promise.resolve()
+      },
+    })
+    writer.schedule({ value: 'a' })
+    vi.advanceTimersByTime(500)
+    await vi.waitFor(() => {
+      expect(calls).toBe(1)
+    })
+    // 容错版只兑现不重写：重试出路只存在于严格入口
+    await expect(writer.flushNow()).resolves.toBeUndefined()
+    expect(calls).toBe(1)
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
+
+  it('严格落盘不二次上报：onError 只在写路径调用一次', async () => {
+    const { writer, onError } = makeWriter({ write: () => Promise.reject(new Error('boom')) })
+    writer.schedule({ value: 'a' })
+    await expect(writer.flushStrictly()).rejects.toThrow('boom')
+    expect(onError).toHaveBeenCalledTimes(1)
+  })
+})

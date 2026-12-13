@@ -21,7 +21,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use crate::constants::MAX_BASE_URL_BYTES;
+use crate::constants::{MAX_BASE_URL_BYTES, MAX_SWAGGER_DOC_BYTES};
 use crate::domain::endpoint::new_manual_identity;
 use crate::domain::service::{DOC_TYPE_OPENAPI, NewService, Service};
 use crate::domain::url::{resolve_document_url, resolve_entry_url};
@@ -234,7 +234,8 @@ fn dedupe_name(name: String, used: &HashSet<String>) -> String {
     unreachable!("used is finite, some counter must miss")
 }
 
-// —— 入口页 / 配置页拉取（网络薄封装，单测不覆盖；解析纯函数独立可测） ——
+// —— 入口页 / 配置页拉取（网络薄封装；有界读与发现链路经本地应答器
+// 测试覆盖，解析纯函数独立可测） ——
 
 async fn fetch_text(url: &str) -> Result<String, AppError> {
     let client = reqwest::Client::builder()
@@ -253,12 +254,56 @@ async fn fetch_text(url: &str) -> Result<String, AppError> {
             format!("fetch returned {status}"),
         ));
     }
-    response.text().await.map_err(|err| {
-        AppError::new(
-            codes::IMPORT_FETCH_FAILED,
-            format!("read body failed: {err}"),
-        )
-    })
+    read_text_bounded(response).await
+}
+
+/// 有界读响应体（一切缓冲有界）：Content-Length 预检（声明超限即拒，
+/// 不启动下载）＋分块累计超限即断（声明缺失或不可信时仍拦住）。上限
+/// 沿用文档上限——入口页地址可能直接指向文档 JSON，上限不得小于文档
+/// 上限。超限立即停止读取：response 随错误返回被 drop、连接关闭，剩余
+/// 字节不再下载。
+async fn read_text_bounded(mut response: reqwest::Response) -> Result<String, AppError> {
+    if let Some(length) = response.content_length()
+        && length as usize > MAX_SWAGGER_DOC_BYTES
+    {
+        return Err(oversized(length as usize));
+    }
+    let mut bytes: Vec<u8> = Vec::new();
+    loop {
+        let chunk = response.chunk().await.map_err(|err| {
+            AppError::new(
+                codes::IMPORT_FETCH_FAILED,
+                format!("read body failed: {err}"),
+            )
+        })?;
+        let Some(chunk) = chunk else {
+            break;
+        };
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > MAX_SWAGGER_DOC_BYTES {
+            return Err(oversized(bytes.len()));
+        }
+    }
+    // 解码：按 UTF-8、非法字节替换为替换字符。开头的 UTF-8 BOM 剥除——
+    // 下游以首字符判型（文档直读通道）并直接做 JSON 解析，前导 U+FEFF
+    // 既不是空白也不被解析器接受
+    let body = bytes
+        .strip_prefix(&[0xEF, 0xBB, 0xBF])
+        .unwrap_or(bytes.as_slice());
+    Ok(String::from_utf8_lossy(body).into_owned())
+}
+
+/// 超限错误：消息写明上限，details 带上限与实际字节数（复用既有错误码，
+/// 不牵动前端错误字典）。
+fn oversized(actual: usize) -> AppError {
+    AppError::new(
+        codes::IMPORT_FETCH_FAILED,
+        format!("fetch body exceeds {MAX_SWAGGER_DOC_BYTES} bytes limit"),
+    )
+    .with_details(serde_json::json!({
+        "limit": MAX_SWAGGER_DOC_BYTES,
+        "actual": actual,
+    }))
 }
 
 // —— 解析纯函数 ——
@@ -692,6 +737,135 @@ mod tests {
         assert_eq!(dto.groups.len(), 1);
         assert_eq!(dto.groups[0].name, "靶机服务");
         assert_eq!(dto.groups[0].doc_url, entry);
+    }
+
+    /// 带 UTF-8 BOM 的 OpenAPI 文档直链（Windows 上的工具写出的 JSON 常带
+    /// BOM）：拉取时剥除 BOM，文档直读通道照常判型并导入。
+    #[tokio::test]
+    async fn discover_openapi_document_with_bom_is_read_directly() {
+        let pool = memory_pool().await;
+        ws_support::seed_workspace(&pool, "w1", "一").await;
+        let body = concat!(
+            "\u{feff}",
+            r##"{"openapi":"3.0.3","info":{"title":"带 BOM 服务","version":"1.0.0"},
+            "paths":{"/ping":{"get":{"responses":{"200":{"description":"ok"}}}}}}"##
+        );
+        let entry = spawn_test_server(body, "application/json").await;
+        let dto = discover(&pool, "w1", &entry).await.unwrap();
+        assert_eq!(dto.groups.len(), 1);
+        assert_eq!(dto.groups[0].name, "带 BOM 服务");
+        assert_eq!(dto.groups[0].doc_url, entry);
+    }
+
+    // —— 有界读（Content-Length 预检 + 分块累计，超限即断） ——
+
+    /// 声明超大 Content-Length 的应答器：头声明超限体积、实际只发小 body
+    /// （预检应在读完 body 前拒绝）。
+    async fn spawn_oversized_length_server(body: &'static str, declared_length: u64) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                let body = body;
+                tokio::spawn(async move {
+                    // 读掉请求头（最小消费，不解析）
+                    let mut buf = [0u8; 4096];
+                    let _ = socket.read(&mut buf).await;
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {declared_length}\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = socket.write_all(head.as_bytes()).await;
+                    let _ = socket.write_all(body.as_bytes()).await;
+                });
+            }
+        });
+        format!("http://{addr}/swagger/index.html")
+    }
+
+    /// 流式应答器：无 Content-Length（HTTP/1.1 靠连接关闭定界），按 64KB
+    /// 块推送 total_bytes 个填充字节（分块到达的下载形态）。
+    async fn spawn_streaming_server(total_bytes: usize) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = listener.accept().await else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    // 读掉请求头（最小消费，不解析）
+                    let mut buf = [0u8; 4096];
+                    let _ = socket.read(&mut buf).await;
+                    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n";
+                    let _ = socket.write_all(head.as_bytes()).await;
+                    let chunk = vec![b'x'; 64 * 1024];
+                    let mut remaining = total_bytes;
+                    while remaining > 0 {
+                        let n = remaining.min(chunk.len());
+                        if socket.write_all(&chunk[..n]).await.is_err() {
+                            // 客户端超限断开后的写失败是预期终点（连接已关闭）
+                            break;
+                        }
+                        remaining -= n;
+                    }
+                });
+            }
+        });
+        format!("http://{addr}/swagger/index.html")
+    }
+
+    /// 未超限响应：返回内容与响应 body 逐字一致（连接关闭定界、无
+    /// Content-Length 的形态同样完整取回）。
+    #[tokio::test]
+    async fn fetch_text_returns_full_body_within_limit() {
+        let body = "<html><body>swagger ui index</body></html>";
+        let entry = spawn_test_server(body, "text/html").await;
+        let text = fetch_text(&entry).await.unwrap();
+        assert_eq!(text, body);
+    }
+
+    /// Content-Length 预检：声明超限即断开报 IMPORT_FETCH_FAILED，details
+    /// 带上限与声明字节数——不读完 body 才发现超限。
+    #[tokio::test]
+    async fn fetch_text_rejects_declared_oversized_content_length() {
+        let declared = (MAX_SWAGGER_DOC_BYTES as u64) + 1;
+        let entry = spawn_oversized_length_server("tiny", declared).await;
+        let err = fetch_text(&entry).await.unwrap_err();
+        assert_eq!(err.code, codes::IMPORT_FETCH_FAILED);
+        let details = err.details.expect("超限错误应带 details");
+        assert_eq!(details["limit"], serde_json::json!(MAX_SWAGGER_DOC_BYTES));
+        assert_eq!(details["actual"], serde_json::json!(declared));
+    }
+
+    /// Content-Length 缺失时分块累计仍拦住：超上限多倍的流在累计越过上限
+    /// 的当拍被截断（actual 不得接近流全长——不把超限内容整体读入后才
+    /// 判断），details 带上限与实际累计字节数。
+    #[tokio::test]
+    async fn fetch_text_rejects_oversized_stream_without_content_length() {
+        let total = MAX_SWAGGER_DOC_BYTES * 3;
+        let entry = spawn_streaming_server(total).await;
+        let err = fetch_text(&entry).await.unwrap_err();
+        assert_eq!(err.code, codes::IMPORT_FETCH_FAILED);
+        let details = err.details.expect("超限错误应带 details");
+        assert_eq!(details["limit"], serde_json::json!(MAX_SWAGGER_DOC_BYTES));
+        let actual = details["actual"].as_u64().expect("actual 应为数字");
+        assert!(
+            actual > MAX_SWAGGER_DOC_BYTES as u64,
+            "actual 应为越过上限当拍的累计字节数"
+        );
+        assert!(
+            actual < total as u64,
+            "应在越过上限时立即停止读取，actual 不得接近流全长"
+        );
     }
 
     // —— 重名消歧 ——

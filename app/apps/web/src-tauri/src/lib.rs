@@ -368,6 +368,9 @@ pub fn run() {
         // 可达性探测启动轮：后台一次、有界并发，不阻塞应用启动（DB 就绪
         // 才起；失败静默——探测是尽力事实，失败态留给手动刷新重试）
         tasks::spawn_probe_startup(app.state::<AppState>().clone());
+        // 存量定义一次性回刷：后台一次、标记幂等（DB 就绪才起；失败静默
+        // ——下次启动照常续跑），完成后经事件通知前端失效文档查询
+        tasks::spawn_definition_reorder(app.state::<AppState>().clone(), app.handle().clone());
       });
       // 系统托盘（setup 一次构建，随进程退出释放）：菜单文案按启动时设置
       // 固化；构建失败留痕不阻断启动（见 tray::build_tray）

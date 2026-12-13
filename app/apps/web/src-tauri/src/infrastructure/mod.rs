@@ -9,6 +9,7 @@
 pub mod category_repo;
 pub mod data_dir;
 pub mod endpoint_repo;
+pub mod maintenance_flag_repo;
 pub mod path_env;
 pub mod run_repo;
 pub mod service_repo;

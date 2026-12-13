@@ -3,10 +3,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { flushAllForExit } from '@/services/exit-flush'
+import { DraftFlushAbortedError, flushAllForExit } from '@/services/exit-flush'
 import { createQueryWrapper } from '@/test/render-providers'
 import { workbenchKeys } from '@/services/workbench-api'
 import { makeEndpointNodeId } from '@/lib/tree-identity'
+import { useSyncWizardStore } from '@/stores/sync.store'
 import { useTabsStore, type TabMeta } from '@/stores/tabs.store'
 import { useResponseStore } from '@/features/http/response.store'
 import { useDraftStore } from '../draft.store'
@@ -189,6 +190,26 @@ function makeTab(overrides?: Partial<TabMeta>): EndpointTabMeta {
 
 function renderEditor(tab: EndpointTabMeta = makeTab()) {
   return render(<EndpointEditor tab={tab} />, { wrapper: createQueryWrapper() })
+}
+
+/** 自建共享 QueryClient：走真实失效 → 后台重取 → 回流链路（非 mock 播种） */
+function setupSharedClient() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, refetchOnWindowFocus: false },
+      mutations: { retry: false },
+    },
+  })
+  const wrapper = ({ children }: { children: React.ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  )
+  /** 模拟 applyAll 成功后的服务级前缀失效（staleTime Infinity 亦被强制重取） */
+  const invalidateUserData = async () => {
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: workbenchKeys.userDataService('s1') })
+    })
+  }
+  return { wrapper, invalidateUserData, queryClient }
 }
 
 /** 等草稿初始化完成（表单宿主渲染＝draft 就绪；非激活 Tab 面板不挂载，
@@ -396,26 +417,6 @@ describe('草稿接线', () => {
 })
 
 describe('同步失效重取后的草稿重播种（Tab 单实例不重挂载）', () => {
-  /** 自建共享 QueryClient：走真实失效 → 后台重取 → 回流链路（非 mock 播种） */
-  function setupSharedClient() {
-    const queryClient = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, refetchOnWindowFocus: false },
-        mutations: { retry: false },
-      },
-    })
-    const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-    )
-    /** 模拟 applyAll 成功后的服务级前缀失效（staleTime Infinity 亦被强制重取） */
-    const invalidateUserData = async () => {
-      await act(async () => {
-        await queryClient.invalidateQueries({ queryKey: workbenchKeys.userDataService('s1') })
-      })
-    }
-    return { wrapper, invalidateUserData }
-  }
-
   it('未编辑的 Tab：失效重取回流后草稿重播种为对齐结果（params 行与 body 骨架）', async () => {
     storedDraft = { body: null, params: '[]', headers: '[]', timeoutSeconds: null, auth: null }
     const { wrapper, invalidateUserData } = setupSharedClient()
@@ -441,7 +442,99 @@ describe('同步失效重取后的草稿重播种（Tab 单实例不重挂载）
     expect(bodyInput()).toHaveValue('{"name":"张三"}')
   })
 
-  it('已编辑的 Tab：失效重取回流不覆盖本地草稿（已填值不被后台同步冲掉）', async () => {
+  it('已编辑的 Tab：同步应用代次推进后强制重播种（对齐结果落地，本地已填值保留）', async () => {
+    useSyncWizardStore.setState({ applyEpochs: {} })
+    storedDraft = { body: null, params: '[]', headers: '[]', timeoutSeconds: null, auth: null }
+    const { wrapper, invalidateUserData } = setupSharedClient()
+    render(<EndpointEditor tab={makeTab()} />, { wrapper })
+    await waitForDraftReady()
+    await openBodyEditor()
+    // 用户编辑开始（markEditing 置位）并等防抖写落盘——同步应用 flush 的落盘前置
+    fireEvent.change(bodyInput(), { target: { value: 'user edit' } })
+    await actAdvance(500)
+
+    // 同步应用：对齐同名键保留用户值（body 保留 user edit）、params 补文档新增键；
+    // 应用成功后失效该服务查询并递增其应用代次
+    storedDraft = {
+      body: '{"kind":"json","text":"user edit"}',
+      params: '[{"name":"page","value":"","enabled":true}]',
+      headers: '[]',
+      timeoutSeconds: null,
+      auth: null,
+    }
+    await invalidateUserData()
+    await act(async () => {
+      useSyncWizardStore.setState((state) => ({
+        applyEpochs: { ...state.applyEpochs, s1: (state.applyEpochs.s1 ?? 0) + 1 },
+      }))
+    })
+
+    // 强制重播种（不受已编辑限制）：文档新增键落 UI——Params 页签出现 page 行
+    fireEvent.click(screen.getByRole('tab', { name: /Params/ }))
+    await vi.waitFor(() => {
+      expect(screen.getByLabelText('参数名 1')).toHaveValue('page')
+    })
+    // 本地已填值保留（对齐同名键保值回流，重播种不丢已填值）
+    fireEvent.click(screen.getByRole('tab', { name: 'Body' }))
+    await vi.waitFor(() => {
+      expect(bodyInput()).toHaveValue('user edit')
+    })
+  })
+
+  it('已编辑的 Tab：走真实应用链路（失效发起后立即推进代次），回流落地后仍以对齐结果强制重播种', async () => {
+    useSyncWizardStore.setState({
+      applyEpochs: {},
+      phase: 'compare',
+      applying: false,
+      runs: { s1: { status: 'ok' } },
+    })
+    storedDraft = { body: null, params: '[]', headers: '[]', timeoutSeconds: null, auth: null }
+    const { wrapper, queryClient } = setupSharedClient()
+    render(<EndpointEditor tab={makeTab()} />, { wrapper })
+    await waitForDraftReady()
+    await openBodyEditor()
+    fireEvent.change(bodyInput(), { target: { value: 'user edit' } })
+    await actAdvance(500)
+
+    // 同步应用事务：对齐结果落库（同名键保留用户值、body 补文档新增键）
+    const base = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'sync.apply') {
+        storedDraft = {
+          body: '{"kind":"json","text":"{\\"name\\":\\"user edit\\",\\"email\\":\\"\\"}"}',
+          params: '[{"name":"page","value":"","enabled":true}]',
+          headers: '[]',
+          timeoutSeconds: null,
+          auth: null,
+        }
+        return Promise.resolve({
+          added: 0,
+          changed: 1,
+          removed: 0,
+          unchanged: 0,
+          removedKeys: [],
+        })
+      }
+      return base!(cmd, args)
+    })
+    await act(async () => {
+      await useSyncWizardStore.getState().applyAll({ s1: ['e1'] }, queryClient)
+    })
+
+    // 代次推进那一刻查询快照仍是失效前的旧值（失效刚发起、回流未落地）：
+    // 回流到达后必须以对齐结果重播种——已编辑的草稿被应用代次强制覆盖
+    fireEvent.click(screen.getByRole('tab', { name: /Params/ }))
+    await vi.waitFor(() => {
+      expect(screen.getByLabelText('参数名 1')).toHaveValue('page')
+    })
+    fireEvent.click(screen.getByRole('tab', { name: 'Body' }))
+    await vi.waitFor(() => {
+      expect(bodyInput()).toHaveValue('{"name":"user edit","email":""}')
+    })
+  })
+
+  it('已编辑的 Tab：未伴随同步应用的失效重取回流不覆盖本地草稿', async () => {
+    useSyncWizardStore.setState({ applyEpochs: {} })
     storedDraft = { body: null, params: '[]', headers: '[]', timeoutSeconds: null, auth: null }
     const { wrapper, invalidateUserData } = setupSharedClient()
     render(<EndpointEditor tab={makeTab()} />, { wrapper })
@@ -450,7 +543,7 @@ describe('同步失效重取后的草稿重播种（Tab 单实例不重挂载）
     // 用户编辑开始（markEditing 置位＝本地草稿成为唯一真相）
     fireEvent.change(bodyInput(), { target: { value: 'user edit' } })
 
-    // 同步应用落库对齐结果并失效——已编辑草稿绝不被覆盖
+    // 非同步应用来源的失效重取（应用代次不推进）——已编辑草稿不被覆盖
     storedDraft = {
       body: '{"kind":"json","text":"{\\"sync\\":true}"}',
       params: '[{"name":"page","value":""}]',
@@ -461,8 +554,47 @@ describe('同步失效重取后的草稿重播种（Tab 单实例不重挂载）
     await invalidateUserData()
     await actAdvance(2000)
     expect(bodyInput()).toHaveValue('user edit')
-    // 后台同步带来的行不落 UI：本地空草稿仍是真相（只有占位行，无数据行）
+    // 回流带来的数据行不落 UI（未重播种）：Params 页签仍为空行集（无数据行）
+    fireEvent.click(screen.getByRole('tab', { name: /Params/ }))
     expect(screen.queryByTestId('kv-row')).not.toBeInTheDocument()
+  })
+})
+
+describe('同步应用前的草稿落盘前置（写失败中止应用）', () => {
+  it('草稿写库失败后 applyAll 中止：sync.apply 零调用、向导留在对比段、本地草稿不被冲掉', async () => {
+    useSyncWizardStore.setState({
+      applyEpochs: {},
+      phase: 'compare',
+      applying: false,
+      runs: { s1: { status: 'ok' } },
+    })
+    storedDraft = { body: null, params: '[]', headers: '[]', timeoutSeconds: null, auth: null }
+    const { wrapper, queryClient } = setupSharedClient()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    // 写库拒绝（如草稿超出用户数据大小上限）：只拦 upsert，其余命令透传
+    const base = invokeMock.getMockImplementation()
+    invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'user_data.upsert') return Promise.reject(new Error('超出用户数据大小上限'))
+      return base!(cmd, args)
+    })
+    render(<EndpointEditor tab={makeTab()} />, { wrapper })
+    await waitForDraftReady()
+    await openBodyEditor()
+    // 编辑只到防抖通道（未等窗口到期）——严格 flush 会在应用前立即落盘并感知失败
+    fireEvent.change(bodyInput(), { target: { value: 'local only' } })
+
+    const applying = useSyncWizardStore.getState().applyAll({ s1: ['GET /users'] }, queryClient)
+    await expect(applying).rejects.toBeInstanceOf(DraftFlushAbortedError)
+
+    // 中止链路完整：应用 IPC 零调用、applying 复位、查询未失效、代次未推进、
+    // 向导留在对比段
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'sync.apply')).toHaveLength(0)
+    expect(useSyncWizardStore.getState().applying).toBe(false)
+    expect(invalidate).not.toHaveBeenCalled()
+    expect(useSyncWizardStore.getState().applyEpochs.s1).toBeUndefined()
+    expect(useSyncWizardStore.getState().phase).toBe('compare')
+    // 本地草稿原样保留（未被重播种冲掉）
+    expect(bodyInput()).toHaveValue('local only')
   })
 })
 

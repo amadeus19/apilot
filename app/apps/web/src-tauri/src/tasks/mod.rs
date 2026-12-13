@@ -12,6 +12,9 @@ pub const LOG_PRUNE_TASK_KEY: &str = "log:prune";
 /// 可达性探测启动轮的任务键
 pub const PROBE_STARTUP_TASK_KEY: &str = "probe:startup";
 
+/// 存量定义一次性回刷的任务键
+pub const DEFINITION_REORDER_TASK_KEY: &str = "sync:definition_reorder";
+
 /// 可达性探测手动全量刷新的任务键（同键在途时再触发无害——registry 拒绝
 /// 重复登记，前端状态照常经事件回流）
 pub const PROBE_REFRESH_ALL_TASK_KEY: &str = "probe:refresh_all";
@@ -44,6 +47,36 @@ pub fn spawn_probe_startup(state: tauri::State<'_, crate::AppState>) {
             };
             let done = probe.probe_all(&pool, services, &token).await;
             tracing::debug!(done, "probe startup round finished");
+        });
+}
+
+/// 存量定义一次性回刷：升级后首次启动，后台把已落库的同步接口定义按快照
+/// 重排为文档声明序（标记幂等——已带标记的启动直接短路），完成后发事件
+/// 供前端失效接口文档查询。不阻塞应用启动；DB 未就绪（启动失败面）时静
+/// 默跳过，下次启动照常续跑。注册失败只可能因 shutdown 已启动，同样无害。
+pub fn spawn_definition_reorder(state: tauri::State<'_, crate::AppState>, app: tauri::AppHandle) {
+    let Ok(db) = state.db.as_ref().map_err(Clone::clone) else {
+        return;
+    };
+    let pool = db.pool.clone();
+    let _ = state
+        .tasks
+        .spawn(DEFINITION_REORDER_TASK_KEY, |token| async move {
+            use crate::services::definition_reorder::{BACKFILLED_EVENT, BackfillOutcome};
+            match crate::services::definition_reorder::backfill_all(&pool, &token).await {
+                Ok(BackfillOutcome::Completed) => {
+                    use tauri::Emitter;
+                    // 完成留痕（带三类计数）由 backfill_all 落（此处拿不到计数）
+                    let _ = app.emit(BACKFILLED_EVENT, serde_json::json!({}));
+                }
+                Ok(BackfillOutcome::AlreadyDone) => {}
+                Ok(BackfillOutcome::Cancelled) => {
+                    tracing::debug!("definition reorder cancelled; reruns next startup")
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "definition reorder failed; reruns next startup")
+                }
+            }
         });
 }
 

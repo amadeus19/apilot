@@ -108,6 +108,29 @@ pub async fn update_manual(
     .map_err(|err| missing(err, "endpoint update matched no endpoint"))
 }
 
+/// 只重写 `definition` 列（存量定义一次性回刷的窄通道）：`title` /
+/// `category_id` / `badge` / `sort_order` / `created_at` 一律不动；收
+/// `impl Executor` 供调用方组合进自身事务（回刷的读比写同事务）。
+/// 收已序列化的定义文本而非模型：调用方对同一份文本做过规范化相等与
+/// 字节相等两道闸，落库的即比对过的那份，不在此二次序列化（与同步域
+/// `update_sync` 同口径）。与 `update_manual` / 同步域 `update_sync` 的
+/// 差别就在「窄」——那两者都连带改标题与分类，不适用于只重排键序的
+/// 维护写入。
+pub async fn update_definition_only(
+    conn: impl Executor<'_, Database = Sqlite>,
+    service_id: &str,
+    key: &str,
+    definition_json: &str,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE endpoints SET definition = ? WHERE service_id = ? AND key = ?")
+        .bind(definition_json)
+        .bind(service_id)
+        .bind(key)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 /// 硬删除接口并连带清除用户数据与置顶（两张表无外键，同事务显式清除；
 /// 确认弹窗语义在 services 层）。
 pub async fn delete_manual(

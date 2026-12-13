@@ -582,4 +582,29 @@ mod tests {
             "缺键的嵌套对象递归铺全"
         );
     }
+
+    /// 对齐输出按骨架声明序排列：用户体键序与骨架不同时，输出键序随骨架
+    /// properties 声明序（序列化文本的键序），每个键的值与用户值一致；
+    /// 用户缺键照常补类型占位。
+    #[test]
+    fn aligned_output_follows_skeleton_declaration_order_keeps_user_values() {
+        // 骨架声明序 page → token → extra（非字母序）；用户体键序 token → page
+        let schema = object(
+            vec![
+                ("page", leaf("integer")),
+                ("token", leaf("string")),
+                ("extra", leaf("boolean")),
+            ],
+            &[],
+        );
+        let user = json(r#"{"token":"t-1","page":3}"#);
+        let aligned = align(Some(&user), &schema);
+        assert_eq!(
+            aligned.to_string(),
+            r#"{"page":3,"token":"t-1","extra":false}"#,
+            "键序＝骨架声明序；缺键 extra 补类型占位"
+        );
+        assert_eq!(aligned["page"], json(r#"3"#), "用户值原样");
+        assert_eq!(aligned["token"], json(r#""t-1""#), "用户值原样");
+    }
 }

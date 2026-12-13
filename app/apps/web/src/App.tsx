@@ -6,6 +6,7 @@ import { Toaster } from '@workspace/ui/components'
 import { AppShell } from '@/components/layout/AppShell'
 import { ErrorDialogHost } from '@/components/common/ErrorDialogHost'
 import { TextContextMenuHost } from '@/components/common/TextContextMenuHost'
+import { useDefinitionReorderBridge } from '@/services/definition-reorder-bridge'
 import { useWindowFocusBridge } from '@/features/history/focus-bridge'
 import { SettingsDialog } from '@/features/settings'
 import { useExitFlush } from '@/services/exit-flush'
@@ -15,6 +16,9 @@ export function App() {
   useExitFlush()
   // 窗口焦点 → 查询重取桥接（全局一次安装；仅历史域查询启用聚焦重取）
   useWindowFocusBridge()
+  // 存量定义一次性回刷完成 → 文档查询失效桥接（根层单点：监听必须先于
+  // 会话恢复里任何取接口文档的组件挂上，否则缓存旧键序等不到失效回流）
+  useDefinitionReorderBridge()
   return (
     // 异步 / 服务端状态宿主（三类状态分治）：IPC 查询与变更经此收口
     <QueryClientProvider client={queryClient}>
