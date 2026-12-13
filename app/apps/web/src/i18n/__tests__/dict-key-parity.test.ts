@@ -24,7 +24,7 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
   historyDetail: [22, '8b8471fe7208f397'],
   keybindings: [9, '98848031ac38bcea'],
   response: [89, 'a3b28a6ea53629b9'],
-  settings: [231, '5b2a371f9a5ebc2c'],
+  settings: [237, 'e2f1bfa9db455d02'],
   shell: [47, '372be7472a286fcb'],
   statusBar: [6, '89d24b7f5affa6cb'],
   sync: [62, 'a8c5601dd9b33905'],
@@ -36,7 +36,7 @@ const SNAPSHOT: Readonly<Record<string, readonly [count: number, hash: string]>>
 }
 
 /** 总键数（各域快照键数之和），键集变化时与 SNAPSHOT 同批更新 */
-const TOTAL_KEYS = 1236
+const TOTAL_KEYS = 1242
 
 /** 与 core.ts lookup 同口径的叶子判定：string 或含 other 键的复数节点 */
 function walkKeys(node: unknown, prefix: string, out: string[]): void {

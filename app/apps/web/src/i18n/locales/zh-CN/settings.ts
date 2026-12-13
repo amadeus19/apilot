@@ -291,4 +291,16 @@ export const settings = {
   changelogV094Item7:
     'urlencoded 同步信封：urlencoded 接口的请求体同步后按 urlencoded 形态生成，不再误铺 form-data；此前同步的接口不受影响。',
   changelogV094Item8: '键值表格窄列滚动：键值编辑器在窄列下可横向滚动，值与说明列保底可读。',
+  // v0.9.5 条目与本版 release 说明同源
+  changelogV095Date: '2026-12',
+  changelogV095Intro:
+    '0.9.4 发布后聚焦同步：接口文档与请求体改按文档顺序呈现，同步后已打开的标签页即时更新。',
+  changelogV095Item1:
+    '接口文档字段顺序：同步后的接口文档与 JSON 请求体按文档声明的顺序排列，不再按字母排序。',
+  changelogV095Item2:
+    '存量接口自动更新：升级后已同步的接口自动按文档顺序更新，已填的值不变；新同步的接口在接口树里也按文档顺序排列。',
+  changelogV095Item3:
+    '已开标签页同步更新：同步应用后，已打开的接口标签页即时反映文档变化，请求体字段随文档增减，已填的值保留。',
+  changelogV095Item4:
+    '同步向导取消行：运行段取消的服务在对比段同样显示「已取消」，不再显示为红色「已跳过」。',
 } as const

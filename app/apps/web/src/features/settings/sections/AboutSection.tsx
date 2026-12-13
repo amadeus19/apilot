@@ -29,6 +29,17 @@ type ChangelogVersion = {
 /** 各版本时间线，最新在前 */
 const CHANGELOG: ReadonlyArray<ChangelogVersion> = [
   {
+    version: 'v0.9.5',
+    dateKey: 'settings.changelogV095Date',
+    introKey: 'settings.changelogV095Intro',
+    items: [
+      { type: 'fixed', itemKey: 'settings.changelogV095Item1' },
+      { type: 'fixed', itemKey: 'settings.changelogV095Item2' },
+      { type: 'fixed', itemKey: 'settings.changelogV095Item3' },
+      { type: 'fixed', itemKey: 'settings.changelogV095Item4' },
+    ],
+  },
+  {
     version: 'v0.9.4',
     dateKey: 'settings.changelogV094Date',
     introKey: 'settings.changelogV094Intro',

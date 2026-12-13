@@ -315,4 +315,16 @@ export const settings = {
     'urlencoded sync envelope: after syncing a urlencoded endpoint, its request body is generated in urlencoded form instead of being laid out as form-data; endpoints synced before are not affected.',
   changelogV094Item8:
     'Key-value table narrow-column scroll: the key-value editor scrolls horizontally in narrow columns, keeping the value and description columns readable.',
+  // v0.9.5 条目与本版 release 说明同源
+  changelogV095Date: '2026-12',
+  changelogV095Intro:
+    'This release focuses on sync after v0.9.4: endpoint docs and request bodies now follow the document order, and open tabs update right after a sync.',
+  changelogV095Item1:
+    'Endpoint doc field order: after sync, endpoint docs and JSON request bodies follow the order declared in the document instead of alphabetical order.',
+  changelogV095Item2:
+    'Existing endpoints update automatically: after the upgrade, synced endpoints follow the document order too, with filled values untouched; newly synced endpoints are listed in document order in the tree.',
+  changelogV095Item3:
+    'Open tabs follow sync: once a sync is applied, open endpoint tabs reflect the document changes right away, with request body fields added or removed and filled values kept.',
+  changelogV095Item4:
+    'Cancelled rows in the sync wizard: services cancelled during the run also show "Cancelled" in the compare step, instead of a red "Skipped".',
 } as const
